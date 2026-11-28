@@ -43,16 +43,25 @@ internal static class Release
         }
         string tag = "v" + ctx.Version;
         if (Cli.Git("rev-parse", "-q", "--verify", "refs/tags/" + tag).Exit == 0 || Cli.Git("ls-remote", "--tags", "origin", "refs/tags/" + tag).Out.Length > 0)
-            problems.Add($"The tag {tag} already exists. Versions follow the clock ({(cfg.Scheme == "short" ? "one per hour" : "one per minute")}): wait and run again.");
+            problems.Add($"The tag {tag} already exists. Versions follow the clock ({(cfg.Scheme switch { "short" => "one per hour", "day" => "one per day", _ => "one per minute" })}): wait and run again.");
         bool gh = GhReady();
         if (!gh) problems.Add("The GitHub CLI (gh) is missing or not signed in. Fix: winget install GitHub.cli, then gh auth login");
-        string notes = Versioning.PendingText(ctx.Root, cfg.Changelog, cfg.ChangelogPending) ?? string.Empty;
-        if (cfg.Changelog is not null && !Versioning.HasContent(notes))
+        string notes = cfg.ChangelogLatest is { } latestPrefix
+            ? Versioning.LatestText(ctx.Root, cfg.Changelog, latestPrefix) ?? string.Empty
+            : Versioning.PendingText(ctx.Root, cfg.Changelog, cfg.ChangelogPending) ?? string.Empty;
+        if (cfg.Changelog is not null && cfg.ChangelogLatest is not null && !Versioning.HasContent(notes))
+            problems.Add($"{cfg.Changelog} has no release notes under its newest '{cfg.ChangelogLatest}' heading.");
+        else if (cfg.Changelog is not null && cfg.ChangelogLatest is null && !Versioning.HasContent(notes))
             problems.Add($"{cfg.Changelog} has nothing under '## {cfg.ChangelogPending}'. Write the release notes there first.");
+        if (cfg.NotesCheck is not null)
+        {
+            try { Steps.Run([cfg.NotesCheck], ctx, log); }
+            catch (StepFailed) { problems.Add("The release notes are not ready (see the [NOTES] lines above). Fix them, then run again."); }
+        }
         if (cfg.TechChangelog is not null && Versioning.PendingText(ctx.Root, cfg.TechChangelog, cfg.TechChangelogPending) is null)
             problems.Add($"{cfg.TechChangelog} has no '## {cfg.TechChangelogPending}' section.");
         if (gh && baseSha.Length > 0) RequireGreenCi(baseSha, cfg.RequiredChecks, problems);
-        if (cfg.Publish == "local" && cfg.Build.Any(s => s.Raw.TryGetProperty("sign", out _)) && ctx.Thumbprint is null)
+        if (cfg.Publish == "local" && (cfg.RequireSigning || cfg.Build.Any(s => s.Raw.TryGetProperty("sign", out _))) && ctx.Thumbprint is null)
             problems.Add("No signing certificate on this PC (" + string.Join(", ", cfg.ThumbprintFiles) + " names it; it must be in Cert:\\CurrentUser\\My with its private key). An official release is never unsigned.");
         LeakScan.Check(ctx.Root, problems, log);
         if (problems.Count > 0) throw new BlockedException("RELEASE BLOCKED - nothing was built, committed, tagged or published", problems);
@@ -91,14 +100,17 @@ internal static class Release
     {
         Config cfg = ctx.Config;
         Versioning.Stamp(cfg, ctx, log);
-        Versioning.Promote(ctx.Root, cfg.Changelog, cfg.ChangelogPending, plan.Version);
+        if (cfg.ChangelogPromote && cfg.ChangelogLatest is null) Versioning.Promote(ctx.Root, cfg.Changelog, cfg.ChangelogPending, plan.Version, cfg.ChangelogFormat);
         Versioning.Promote(ctx.Root, cfg.TechChangelog, cfg.TechChangelogPending, plan.Version);
+        if (cfg.NotesPromote is not null) Steps.Run([cfg.NotesPromote], ctx, log);
         var add = new List<string> { "add", "--" };
         add.AddRange(cfg.VersionFiles.Select(f => f.Path));
         if (cfg.Changelog is not null) add.Add(cfg.Changelog);
         if (cfg.TechChangelog is not null) add.Add(cfg.TechChangelog);
         add.AddRange(cfg.ReleaseFiles);
-        if (Cli.Git([.. add]).Exit != 0 || Cli.Git("commit", "-q", "-m", "release: " + plan.Tag).Exit != 0 || Cli.Git("tag", "-a", plan.Tag, "-m", $"{cfg.Name} {plan.Tag}").Exit != 0)
+        if (Cli.Git([.. add]).Exit != 0) throw new StepFailed("The release files could not be staged.");
+        bool changed = Cli.Git("diff", "--cached", "--quiet").Exit != 0;
+        if ((changed && Cli.Git("commit", "-q", "-m", "release: " + plan.Tag).Exit != 0) || Cli.Git("tag", "-a", plan.Tag, "-m", $"{cfg.Name} {plan.Tag}").Exit != 0)
             throw new StepFailed("The release commit or tag could not be created.");
         log.Info($"[RELEASE] Committed the version stamp and tagged {plan.Tag} (local only until the build succeeds).");
     }

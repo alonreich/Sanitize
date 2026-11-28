@@ -1,17 +1,19 @@
+using System.Text;
+
 namespace RepoBuild;
 
 internal sealed class Log : IDisposable
 {
     private readonly string _path;
-    private readonly StreamWriter _writer;
+    private readonly StringBuilder _buffer = new();
     private readonly object _gate = new();
     private int _errors;
     private int _warnings;
+    private bool _closed;
 
     public Log(string path)
     {
         _path = path;
-        _writer = new StreamWriter(path, append: false, new System.Text.UTF8Encoding(false)) { AutoFlush = true };
     }
 
     public void Info(string line) => Write(line, null);
@@ -62,7 +64,7 @@ internal sealed class Log : IDisposable
             {
                 Console.WriteLine(line);
             }
-            _writer.WriteLine(line);
+            _buffer.AppendLine(line);
         }
     }
 
@@ -70,18 +72,31 @@ internal sealed class Log : IDisposable
     {
         string label = exitCode != 0 || _errors > 0 ? "FAIL" : _warnings > 0 ? "WARN" : "OK";
         string detail = label switch { "FAIL" => $"exit code {exitCode}", "WARN" => $"{_warnings} warning line(s)", _ => "clean success" };
-        lock (_gate) _writer.Dispose();
-        string body = File.ReadAllText(_path);
-        File.WriteAllText(_path, $"{label} - {detail} - {name} build {DateTime.Now:yyyy-MM-dd HH:mm:ss} ({(int)took.TotalMinutes}m{took.Seconds:D2}s){Environment.NewLine}{Environment.NewLine}{body}");
+        Flush($"{label} - {detail} - {name} build {DateTime.Now:yyyy-MM-dd HH:mm:ss} ({(int)took.TotalMinutes}m{took.Seconds:D2}s){Environment.NewLine}{Environment.NewLine}");
     }
 
-    public void Dispose()
+    private void Flush(string header)
     {
         lock (_gate)
         {
-            try { _writer.Dispose(); } catch (ObjectDisposedException) { }
+            if (_closed) return;
+            _closed = true;
+            for (int attempt = 0; attempt < 10; attempt++)
+            {
+                try
+                {
+                    File.WriteAllText(_path, header + _buffer, new UTF8Encoding(false));
+                    return;
+                }
+                catch (IOException)
+                {
+                    Thread.Sleep(300);
+                }
+            }
         }
     }
+
+    public void Dispose() => Flush("FAIL - the build stopped unexpectedly" + Environment.NewLine + Environment.NewLine);
 }
 
 internal sealed class BlockedException(string title, IReadOnlyList<string> reasons, int exitCode = 1) : Exception(title)

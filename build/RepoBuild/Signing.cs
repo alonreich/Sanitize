@@ -56,19 +56,21 @@ internal static class Signing
         }
         string tsas = string.Join(",", TimestampServers.Select(t => "'" + t + "'"));
         string script =
-            "$ErrorActionPreference='Stop';" +
+            "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue';" +
             "$cert = Get-ChildItem Cert:\\CurrentUser\\My, Cert:\\LocalMachine\\My | Where-Object { $_.Thumbprint -eq $env:RB_THUMB -and $_.HasPrivateKey } | Select-Object -First 1;" +
-            "if (-not $cert) { Write-Host '[Sign] The signing certificate is not in the store.'; exit 3 };" +
+            "if (-not $cert) { [Console]::WriteLine('[Sign] The signing certificate is not in the store.'); exit 3 };" +
             "$self = $cert.Subject -eq $cert.Issuer;" +
             "foreach ($file in ($env:RB_FILES -split '\\|')) {" +
             " $done = $false;" +
+            " $cur = Get-AuthenticodeSignature -LiteralPath $file;" +
+            " if ($cur.SignerCertificate -and $cur.SignerCertificate.Thumbprint -eq $cert.Thumbprint -and $cur.TimeStamperCertificate -and ($cur.Status -eq 'Valid' -or ($self -and $cur.Status -eq 'UnknownError'))) { [Console]::WriteLine('[Sign] Already signed and timestamped by this certificate: ' + [IO.Path]::GetFileName($file)); continue };" +
             " foreach ($tsa in @(" + tsas + ")) {" +
-            "  try { $sig = Set-AuthenticodeSignature -LiteralPath $file -Certificate $cert -HashAlgorithm SHA256 -TimestampServer $tsa -ErrorAction Stop } catch { Write-Host ('[Sign] Timestamp server ' + $tsa + ' failed: ' + $_.Exception.Message); continue };" +
+            "  try { $sig = Set-AuthenticodeSignature -LiteralPath $file -Certificate $cert -HashAlgorithm SHA256 -TimestampServer $tsa -ErrorAction Stop } catch { [Console]::WriteLine('[Sign] Timestamp server ' + $tsa + ' failed: ' + $_.Exception.Message); continue };" +
             "  $ours = $sig.SignerCertificate -and $sig.SignerCertificate.Thumbprint -eq $cert.Thumbprint;" +
             "  $ok = $ours -and ($sig.Status -eq 'Valid' -or ($self -and $sig.Status -eq 'UnknownError'));" +
-            "  if ($ok -and $sig.TimeStamperCertificate) { Write-Host ('[Sign] Signed and timestamped (' + $tsa + '): ' + [IO.Path]::GetFileName($file)); $done = $true; break };" +
-            "  Write-Host ('[Sign] Timestamp server ' + $tsa + ' gave ' + $sig.Status + ': ' + $sig.StatusMessage) };" +
-            " if (-not $done) { Write-Host ('[Sign] FAILED: ' + $file + ' - no timestamp server worked, and nothing is signed without one.'); exit 1 } };" +
+            "  if ($ok -and $sig.TimeStamperCertificate) { [Console]::WriteLine('[Sign] Signed and timestamped (' + $tsa + '): ' + [IO.Path]::GetFileName($file)); $done = $true; break };" +
+            "  [Console]::WriteLine('[Sign] Timestamp server ' + $tsa + ' gave ' + $sig.Status + ': ' + $sig.StatusMessage) };" +
+            " if (-not $done) { [Console]::WriteLine('[Sign] FAILED: ' + $file + ' - no timestamp server worked, and nothing is signed without one.'); exit 1 } };" +
             "exit 0";
         string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         var env = new Dictionary<string, string>

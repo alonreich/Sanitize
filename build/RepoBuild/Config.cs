@@ -5,7 +5,7 @@ namespace RepoBuild;
 internal sealed record Step(JsonElement Raw)
 {
     public string When => Raw.TryGetProperty("when", out JsonElement w) ? w.GetString() ?? "always" : "always";
-    public bool Applies(bool dev) => When switch { "dev" => dev, "release" => !dev, _ => true };
+    public bool Applies(bool dev, bool devRun = false) => When switch { "dev" => dev && !devRun, "release" => !dev, "devrun" => devRun, _ => !devRun };
 }
 
 internal sealed record VersionFile(string Path, string[] XmlTags, bool Manifest, string? Regex, string? Format);
@@ -34,6 +34,14 @@ internal sealed class Config
     public required List<string> ReleaseFiles { get; init; }
     public DevRunConfig? DevRun { get; init; }
     public required List<string> PrivacyScan { get; init; }
+    public Step? NotesCheck { get; init; }
+    public Step? NotesPromote { get; init; }
+    public string? NotesFile { get; init; }
+    public bool RequireSigning { get; init; }
+    public bool ChangelogPromote { get; init; } = true;
+    public string? Workflow { get; init; }
+    public string? ChangelogLatest { get; init; }
+    public string ChangelogFormat { get; init; } = "## v{version} ({date})";
 
     public static Config Load(string root)
     {
@@ -81,6 +89,14 @@ internal sealed class Config
             ReleaseFiles = Strings(release, "files"),
             DevRun = devRun,
             PrivacyScan = Strings(r, "privacyScan"),
+            NotesCheck = Get(r, "notes") is { ValueKind: JsonValueKind.Object } n1 && n1.TryGetProperty("check", out JsonElement nc) ? new Step(nc.Clone()) : null,
+            NotesPromote = Get(r, "notes") is { ValueKind: JsonValueKind.Object } n2 && n2.TryGetProperty("promote", out JsonElement np) ? new Step(np.Clone()) : null,
+            NotesFile = Str(Get(r, "notes"), "file"),
+            ChangelogPromote = !(changelog.ValueKind == JsonValueKind.Object && changelog.TryGetProperty("promote", out JsonElement pr) && !pr.GetBoolean()),
+            Workflow = Str(release, "workflow"),
+            ChangelogLatest = Str(changelog, "latest"),
+            ChangelogFormat = Str(changelog, "format") ?? "## v{version} ({date})",
+            RequireSigning = sign.ValueKind == JsonValueKind.Object && sign.TryGetProperty("required", out JsonElement req) && req.GetBoolean(),
         };
     }
 

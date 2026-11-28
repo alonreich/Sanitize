@@ -19,7 +19,7 @@ internal static class Program
 
         DateTime started = DateTime.Now;
         using var log = new Log(Path.Combine(root, "build.log"));
-        var ctx = new Context { Root = root, Config = cfg, Dev = dev, Version = dev ? Versioning.Dev(cfg.Scheme, DateTime.UtcNow) : Versioning.Release(cfg.Scheme, DateTime.UtcNow) };
+        var ctx = new Context { Root = root, Config = cfg, Dev = dev, Version = dev ? Versioning.Dev(cfg.Scheme, DateTime.UtcNow) : Versioning.Release(cfg.Scheme, DateTime.UtcNow, Versioning.ReadCurrent(cfg, root)) };
         ctx.Thumbprint = Signing.FindThumbprint(cfg, root);
         int exit;
         try
@@ -177,7 +177,20 @@ internal static class Program
         log.Banner($"Publishing {plan.Tag} from '{plan.Branch}' at {plan.BaseSha[..Math.Min(12, plan.BaseSha.Length)]}. Running build.cmd is the confirmation; there is no prompt.");
         RunChecks(ctx, log, "RELEASE BLOCKED - nothing was built, committed, tagged or published");
         if (!Release.TreeClean(log)) throw new BlockedException("RELEASE BLOCKED - the checks changed tracked files", ["Commit or revert the changed files, then run build.cmd again."]);
+        if (cfg.Publish == "workflow")
+        {
+            string wf = cfg.Workflow ?? "release.yml";
+            log.Info($"[RELEASE] Starting the GitHub Actions workflow {wf} for {plan.Tag}: it builds, signs, tags and publishes on GitHub.");
+            if (Cli.Stream("gh", ["workflow", "run", wf, "--ref", plan.Branch, "-f", "version=" + plan.Version], log) != 0)
+                throw new BlockedException("RELEASE BLOCKED - the release workflow could not be started", [$"`gh workflow run {wf}` failed (see above). Nothing was published.", "Fix: check that gh is signed in with access to this repository, then run build.cmd again."]);
+            string repoName = Cli.Capture("gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner").Out;
+            log.Section($"SUCCESS: GitHub Actions is now building and publishing {plan.Tag}.");
+            log.Info($"Watch it: https://github.com/{repoName}/actions/workflows/{wf}");
+            return 0;
+        }
         Release.CommitVersion(plan, ctx, log);
+        if (cfg.NotesFile is { } notesFile && File.Exists(Path.Combine(ctx.Root, notesFile)))
+            plan = plan with { Notes = File.ReadAllText(Path.Combine(ctx.Root, notesFile)).Trim() };
         try
         {
             BuildAll(ctx, log);
