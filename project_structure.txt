@@ -8,7 +8,7 @@ WHAT IT IS
     Compiled\ai-sanitize.exe   console CLI (NativeAOT)            - for scripts / AI agents (same findings, same ids)
   Stack: C# 14 / .NET 10 (net10.0-windows10.0.19041.0, for Windows OCR), Avalonia 12.1.1 (Fluent, compiled bindings),
   NativeAOT, xUnit. Windows only (DPAPI, WinRT OCR, win-x64).
-  Owner's conventions: build.cmd + dev_build.cmd like the sibling repos (KeyPulse); UI look = slate palette of
+  Owner's conventions: dev.cmd + dev_build.cmd + build.cmd identical in every sibling repo; UI look = slate palette of
   C:\FreeVideoStudio; plain-English, "ADHD-clear" UI text.
 
 QUICK START FOR AN AGENT
@@ -45,19 +45,19 @@ LAYOUT
   Sanitization.slnx                      solution (Core, App, Cli, Tests)
   Directory.Build.props                  LangVersion 14, version fallback, metadata, PathMap (no machine paths in binaries)
   version.txt                            last released version (yyyy.MM.dd.HHmm)
-  build.cmd / dev_build.cmd              entry points -> developer_tools\BuildLog.ps1 -> build\BuildPipeline.ps1
-  build\BuildPipeline.ps1                PS 5.1. Steps: .NET 10 + MSVC (puts VS Installer dir on PATH for vswhere) ->
-                                         [release] preflight (git repo, gh login, clean, default branch, pushed, notes under
-                                         "## Unreleased" in docs\CHANGELOG.md) -> stop processes running from .\Compiled ->
-                                         dotnet test -> NativeAOT publish GUI + CLI (warnings = errors, ILC single-thread
-                                         retry, NativeDebugSymbols=false) -> copy exe/dll to .\Compiled -> PRIVACY GATE
-                                         (fails if any exe contains, as a whole word, Users\<user>, the PC name, your git
-                                         name / e-mail, GitHub user, registered owner / organisation or OneDrive e-mail /
-                                         organisation; terms are never printed) -> [release] stamp
-                                         version files, commit + annotated tag, push, zip Compiled + SHA256SUMS,
-                                         gh release create. Exit 0 ok, 1 failed/refused, 2 published incompletely.
-                                         Flags: --dev (from dev_build.cmd), --no-publish.
-  developer_tools\BuildLog.ps1           mirrors output to developer_tools\build.log, first line = verdict (never logs PC/user)
+  dev.cmd / dev_build.cmd / build.cmd    ONE identical argument-free wrapper (same file in every sibling repo) ->
+                                         build\Bootstrap.ps1 (ensures the .NET SDK, installs it per user if missing) ->
+                                         build\RepoBuild (shared C# build tool, configured only by build\app.json).
+                                         dev.cmd       = build + launch the GUI in a sandbox (SANITIZATION_SETTINGS_DIR).
+                                         dev_build.cmd = tests -> NativeAOT GUI + CLI into .\Compiled -> PRIVACY GATE; version
+                                                         0.yyMM.ddHH.mm (ranks below every release); git/GitHub untouched.
+                                         build.cmd     = release: preflight (clean, default branch, pushed, tag free, gh login,
+                                                         notes under "## Unreleased", green CI, leak scan) -> tests -> stamp +
+                                                         commit + tag -> build -> push -> draft release, SHA-256 verified,
+                                                         published, older downloads pruned (5 kept). Any refusal = red
+                                                         RELEASE BLOCKED banner. Unfinished release = finished on next run.
+                                         .\build.log is overwritten each run; first line = OK / WARN / FAIL.
+  build\BuildPipeline.ps1, developer_tools\BuildLog.ps1   superseded by build\RepoBuild (kept until removed).
   developer_tools\New-AppIcon.ps1        regenerates the shield icon
   developer_tools\Find_and_Remove_Comments.cmd -> developer_tools\CommentRemover (net10 console, dotnet run, not shipped)
                                          Lists every comment + extra blank line in git-listed code files, asks Y/N, removes them.

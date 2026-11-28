@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Build + test (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test
+        run: dotnet test tests/Sanitization.Tests/Sanitization.Tests.csproj -c Release --nologo
+      - name: Build the release tool
+        run: dotnet build build/RepoBuild/RepoBuild.csproj -c Release --nologo

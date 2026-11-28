@@ -7,3 +7,5 @@ TestResults/
 developer_tools/build.log
 *.sanitization-tmp
 sanitize-map.local.json
+build.log
+.dev-run/

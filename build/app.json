@@ -1,0 +1,34 @@
+{
+  "name": "Sanitization",
+  "orchestrator": "build/RepoBuild/RepoBuild.csproj",
+  "version": {
+    "scheme": "calver",
+    "files": [
+      { "path": "version.txt" },
+      { "path": "Directory.Build.props", "xml": ["Version"] }
+    ]
+  },
+  "changelog": { "path": "docs/CHANGELOG.md", "pending": "Unreleased" },
+  "checks": [
+    { "title": "Unit tests", "run": ["dotnet", "test", "tests/Sanitization.Tests/Sanitization.Tests.csproj", "-c", "Release", "--nologo", "-v", "q"] }
+  ],
+  "clean": ["obj/publish/NativeAot", "Compiled"],
+  "outputDir": "Compiled",
+  "build": [
+    { "title": "NativeAOT sanitize.exe (GUI) {version}", "aot": true, "run": ["dotnet", "publish", "src/Sanitization.App/Sanitization.App.csproj", "-c", "Release", "-r", "win-x64", "-p:PublishAot=true", "-p:SelfContained=true", "-p:TreatWarningsAsErrors=true", "-p:NativeDebugSymbols=false", "-p:Version={version}", "-nodeReuse:false", "-p:UseSharedCompilation=false", "-o", "obj/publish/NativeAot", "-v", "m"] },
+    { "title": "NativeAOT ai-sanitize.exe (CLI) {version}", "aot": true, "run": ["dotnet", "publish", "src/Sanitization.Cli/Sanitization.Cli.csproj", "-c", "Release", "-r", "win-x64", "-p:PublishAot=true", "-p:SelfContained=true", "-p:TreatWarningsAsErrors=true", "-p:NativeDebugSymbols=false", "-p:Version={version}", "-nodeReuse:false", "-p:UseSharedCompilation=false", "-o", "obj/publish/NativeAot", "-v", "m"] },
+    { "copy": { "from": "obj/publish/NativeAot/*.exe", "to": "Compiled" } },
+    { "copy": { "from": "obj/publish/NativeAot/*.dll", "to": "Compiled" } },
+    { "when": "release", "zip": { "from": "Compiled", "to": "obj/Sanitization-v{version}-win-x64.zip" } }
+  ],
+  "outputs": ["Compiled/sanitize.exe", "Compiled/ai-sanitize.exe", "Compiled/*.dll"],
+  "privacyScan": ["Compiled/*.exe"],
+  "assets": ["obj/Sanitization-v{version}-win-x64.zip"],
+  "release": { "publish": "local", "keep": 5 },
+  "devRun": {
+    "project": "src/Sanitization.App/Sanitization.App.csproj",
+    "exe": "sanitize.exe",
+    "home": "%LOCALAPPDATA%/Sanitization_DEV",
+    "env": { "SANITIZATION_SETTINGS_DIR": "{devHome}/settings" }
+  }
+}
