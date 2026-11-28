@@ -57,7 +57,6 @@ LAYOUT
                                                          published, older downloads pruned (5 kept). Any refusal = red
                                                          RELEASE BLOCKED banner. Unfinished release = finished on next run.
                                          .\build.log is overwritten each run; first line = OK / WARN / FAIL.
-  build\BuildPipeline.ps1, developer_tools\BuildLog.ps1   superseded by build\RepoBuild (kept until removed).
   developer_tools\New-AppIcon.ps1        regenerates the shield icon
   developer_tools\Find_and_Remove_Comments.cmd -> developer_tools\CommentRemover (net10 console, dotnet run, not shipped)
                                          Lists every comment + extra blank line in git-listed code files, asks Y/N, removes them.
