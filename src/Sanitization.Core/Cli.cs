@@ -34,6 +34,8 @@ public static class CliApp
         TEXT FORMAT (v1): one record per line, fields "key=value" separated by " | "; inside values newline/CR/tab/pipe are written as \n \r \t \| (backslashes are literal).
           SANITIZE  header      PROJECT  one per project      F  one finding      LOW  folded count
           NOTE      remark      RESULT   fix/push outcome     END  summary + exit code
+          NOT-CHECKED  the remote has commits this PC never downloaded (not scanned, so never called CLEAN; scan exits 1)
+          VAULT     the private-data folder (Projects_Sensitive_Data) inside the scan folder: expected, not scanned
         """;
 
     private sealed class Args
@@ -138,7 +140,7 @@ public static class CliApp
     {
         var s = SettingsStore.Load();
         var (root, results, elapsed) = await ScanProjectsAsync(ResolveRoot(a, s), s, a.Projects, ct);
-        var exit = results.Any(r => r.Findings.Any(f => f.Severity != Severity.Low)) ? 1 : 0;
+        var exit = results.Any(r => r.Findings.Any(f => f.Severity != Severity.Low) || r.Project.RemoteNotChecked) ? 1 : 0;
         if (a.Json) await WriteJsonAsync(o, "scan", root, results, elapsed, exit, null);
         else WriteText(o, "scan", root, results, elapsed, a.Low, exit);
         return exit;
@@ -188,7 +190,8 @@ public static class CliApp
         var remote = p.GitHub is not null ? "github:" + p.GitHub.FullName : string.IsNullOrEmpty(p.OriginUrl) ? "none" : "other";
         var git = p.TopLevelOnly ? "loose-files" : p.IsGit ? $"yes | branch={Esc(p.Branch)}" : "no";
         return $"PROJECT {Esc(p.Name)} | path={Esc(p.Path)} | git={git} | remote={remote} | uncommitted={(p.HasUncommittedChanges ? "yes" : "no")}" +
-               $" | unpushed_commits={p.LocalOnlyCommits} | remote_only_commits={p.RemoteOnlyCommits} | needs_push={(p.NeedsForcePush || p.LocalOnlyCommits > 0 ? "yes" : "no")}";
+               $" | unpushed_commits={p.LocalOnlyCommits} | remote_only_commits={p.RemoteOnlyCommits} | needs_push={(p.NeedsForcePush || p.LocalOnlyCommits > 0 ? "yes" : "no")}" +
+               $" | remote_check={p.RemoteCheck}";
     }
 
     private static void WriteText(TextWriter o, string cmd, string root, List<ProjectScanResult> results, TimeSpan elapsed, bool low, int exit)
@@ -199,7 +202,10 @@ public static class CliApp
         foreach (var r in results)
         {
             o.WriteLine(ProjectLine(r.Project));
-            if (r.Findings.Count == 0) o.WriteLine("  CLEAN");
+            if (r.Project.IsVault) o.WriteLine("  VAULT your private-data folder: private files are expected here, not scanned");
+            else if (r.Project.RemoteNotChecked)
+                o.WriteLine($"  NOT-CHECKED the remote has {r.Project.RemoteUnseenRefs} branch/tag tip(s) this PC never downloaded, so they were not scanned | next=git -C \"{r.Project.Path}\" fetch origin, then scan again");
+            else if (r.Findings.Count == 0) o.WriteLine("  CLEAN");
             foreach (var f in r.Findings.Where(f => low || f.Severity != Severity.Low)) o.WriteLine(FindingLine(f));
             var lows = r.Findings.Count(f => f.Severity == Severity.Low);
             if (!low && lows > 0) o.WriteLine($"  LOW {lows} probably-fine item(s) hidden | show_with=--low");
@@ -207,7 +213,7 @@ public static class CliApp
                 o.WriteLine($"  NOTE history is clean locally but the remote still has old commits | next=ai-sanitize push \"{root}\" --project \"{r.Project.Name}\" --yes");
             if (r.Project.HasUncommittedChanges && r.Findings.Any(FixPlanner.TouchesHistory))
                 o.WriteLine("  NOTE uncommitted changes: history items can't be fixed until you commit or stash; files can");
-            foreach (var n in r.Project.Notes.Take(5)) o.WriteLine($"  NOTE {Esc(n)}");
+            foreach (var n in r.Project.Notes.Where(_ => !r.Project.IsVault).Take(5)) o.WriteLine($"  NOTE {Esc(n)}");
         }
         o.WriteLine($"END | exit={exit}");
     }
@@ -221,7 +227,7 @@ public static class CliApp
             {
                 Name = r.Project.Name, Path = r.Project.Path, IsGit = r.Project.IsGit, Branch = r.Project.Branch, GitHub = r.Project.GitHub?.FullName,
                 Uncommitted = r.Project.HasUncommittedChanges, UnpushedCommits = r.Project.LocalOnlyCommits, RemoteOnlyCommits = r.Project.RemoteOnlyCommits,
-                Notes = r.Project.Notes,
+                Notes = r.Project.Notes, RemoteCheck = r.Project.RemoteCheck, RemoteUnseenRefs = r.Project.RemoteUnseenRefs, IsVault = r.Project.IsVault,
                 Findings = r.Findings.Select(f => new JsonFinding
                 {
                     Id = f.Id, Severity = SevWord(f.Severity).ToLowerInvariant(), Category = f.Category, Value = f.Value, Path = f.RelativePath,
@@ -424,6 +430,9 @@ public sealed class JsonProject
     public int UnpushedCommits { get; set; }
     public int RemoteOnlyCommits { get; set; }
     public List<string> Notes { get; set; } = [];
+    public string RemoteCheck { get; set; } = "none";
+    public int RemoteUnseenRefs { get; set; }
+    public bool IsVault { get; set; }
     public List<JsonFinding> Findings { get; set; } = [];
 }
 

@@ -12,6 +12,9 @@ public static class ProjectDiscovery
         "bower_components", "TestResults", ".nuget", "dist", "out", "Compiled", ".pytest_cache", ".mypy_cache", "target",
     };
 
+    /// <summary>Sibling folder that holds each project's must-have private files (..\Projects_Sensitive_Data\&lt;project&gt;\).</summary>
+    public const string VaultFolderName = "Projects_Sensitive_Data";
+
     public static List<ProjectInfo> Discover(string root)
     {
         var list = new List<ProjectInfo>();
@@ -25,6 +28,11 @@ public static class ProjectDiscovery
         {
             var name = Path.GetFileName(dir);
             if (name.StartsWith('.') || GeneratedDirs.Contains(name)) continue;
+            if (name.Equals(VaultFolderName, StringComparison.OrdinalIgnoreCase))
+            {
+                list.Add(new ProjectInfo { Name = name, Path = dir, IsVault = true });
+                continue;
+            }
             var isGit = Git.IsRepo(dir);
             list.Add(new ProjectInfo { Name = name, Path = dir, IsGit = isGit });
             if (!isGit) FindNested(dir, name, list, 1);
@@ -72,6 +80,11 @@ public sealed partial class Scanner(RuleSet rules)
         IEnumerable<string> ignoredValues, IProgress<(string Phase, int Done, int Total)>? progress, CancellationToken ct, ScanContext? context = null)
     {
         var sw = Stopwatch.StartNew();
+        if (project.IsVault)
+        {
+            project.Notes.Add("Your private vault: private files are expected here, so it is not scanned.");
+            return new ProjectScanResult { Project = project, Findings = [], Duration = sw.Elapsed };
+        }
         context ??= ScanContext.Ephemeral();
         var ignored = ignoredValues.ToList();
         var localEmail = project.IsGit ? (await Git.TryOutAsync(project.Path, ct, "config", "--local", "--get", "user.email")).Trim() : "";
@@ -154,6 +167,47 @@ public sealed partial class Scanner(RuleSet rules)
         _p.LocalCommits = local;
         _p.RemoteOnlyCommits = remoteOnly;
         _p.LocalOnlyCommits = localOnly;
+        if (_p.OriginUrl.Length > 0) await CheckRemoteAsync(ct);
+    }
+
+    public static readonly TimeSpan RemoteCheckTimeout = TimeSpan.FromSeconds(20);
+
+    /// <summary>Asks the remote (read-only "git ls-remote", never a fetch) which commits its branches and tags point at. Any tip
+    /// this PC doesn't have was never scanned, so the project must not be called clean.</summary>
+    private async Task CheckRemoteAsync(CancellationToken ct)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(RemoteCheckTimeout);
+        ProcessResult r;
+        try
+        {
+            r = await Git.RunEnvAsync(_p.Path, new Dictionary<string, string> { ["GCM_INTERACTIVE"] = "never", ["GIT_TERMINAL_PROMPT"] = "0" }, null, cts.Token,
+                "ls-remote", "--heads", "--tags", "origin");
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            r = new ProcessResult(-1, "", "timed out");
+        }
+        if (!r.Ok)
+        {
+            _p.RemoteCheck = "unreachable";
+            _p.Notes.Add("Couldn't reach the remote, so only what this PC already downloaded from it was checked.");
+            return;
+        }
+        var tips = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var line in SplitLines(r.StdOut))
+        {
+            var tab = line.IndexOf('\t');
+            if (tab <= 0) continue;
+            var sha = line[..tab];
+            var name = line[(tab + 1)..];
+            if (name.EndsWith("^{}", StringComparison.Ordinal)) tips[name[..^3]] = sha;
+            else tips.TryAdd(name, sha);
+        }
+        var known = new HashSet<string>(SplitLines(await Git.TryOutAsync(_p.Path, ct, "rev-list", "--all")), StringComparer.Ordinal);
+        foreach (var tag in SplitLines(await Git.TryOutAsync(_p.Path, ct, "for-each-ref", "--format=%(objectname)", "refs/tags"))) known.Add(tag);
+        _p.RemoteUnseenRefs = tips.Values.Count(sha => !known.Contains(sha));
+        _p.RemoteCheck = _p.RemoteUnseenRefs > 0 ? "unseen" : "ok";
     }
 
     private async Task<List<(string Rel, FileState State)>> ListWorkingTreeAsync(CancellationToken ct)
@@ -277,6 +331,8 @@ public sealed partial class Scanner(RuleSet rules)
             return;
         }
         _textFiles.Add((rel, state));
+        if (state == FileState.Ignored && NameList.LongestList(text, ext) >= NameList.Threshold)
+            AddWholeFile(rel, state, "Long list of names in a private file", Severity.Medium, NameList.Why, inTree: true);
         CheckInfrastructureDump(text, rel, state, inTree: true, isLocal: false, isRemote: false);
         foreach (var hit in rules.ScanText(text, rel))
         {

@@ -15,6 +15,7 @@ public static class FixPlanner
                     noFix = "Inside an Office document. Open it in Word / Excel / PowerPoint and edit it there (File > Info > Inspect Document removes author data).";
                     break;
                 }
+                if (CanMoveToVault(p, f)) { a = FixActions.MoveToVault; break; }
                 if (f.InWorkingTree) a |= FixActions.ReplaceInFile;
                 if (f.InLocalHistory) a |= FixActions.RewriteHistory;
                 if (a == FixActions.None && f.OnRemote) a = FixActions.PushToFinish;
@@ -37,6 +38,7 @@ public static class FixPlanner
                     if (a == FixActions.None && f.OnRemote) a = FixActions.PushToFinish;
                     break;
                 }
+                if (CanMoveToVault(p, f)) { a = FixActions.MoveToVault; break; }
                 if (!f.Inspectable) { noFix = "Can't be fixed automatically. Open it, check it, then fix or ignore it."; break; }
                 if (!p.IsGit) { noFix = "Not in git. Delete or move this file yourself before you share the folder."; break; }
                 if (f.InWorkingTree && f.FileState == FileState.Tracked) a |= FixActions.Untrack | FixActions.AddToGitignore;
@@ -64,12 +66,20 @@ public static class FixPlanner
         }
         f.Actions = a;
         f.NoFixReason = noFix;
-        f.FixDescription = Describe(a, f, remoteWord) ?? noFix ?? "";
+        f.FixDescription = Describe(a, f, remoteWord, p) ?? noFix ?? "";
     }
 
-    private static string? Describe(FixActions a, Finding f, string remoteWord)
+    /// <summary>A must-have private file (git-ignored, never committed, not on the remote) belongs in the vault next to the
+    /// project, not in it: moving keeps the real values for the owner's own deployment instead of replacing them with fakes.</summary>
+    public static bool CanMoveToVault(ProjectInfo p, Finding f) =>
+        p.IsGit && p.VaultPath is not null && f.InWorkingTree && f.FileState == FileState.Ignored && !f.InLocalHistory && !f.OnRemote
+        && !f.InsideDocument && f.RelativePath.Length > 0 && f.Folders.Count == 0;
+
+    private static string? Describe(FixActions a, Finding f, string remoteWord, ProjectInfo p)
     {
         if (a == FixActions.None) return null;
+        if (a == FixActions.MoveToVault)
+            return $"Move the file to {p.VaultDisplay(f.RelativePath)} (copied, checked, then removed from the project). Your app must read it from there or get it at deployment.";
         if (a == FixActions.PushToFinish) return $"Already removed here. Push to {remoteWord} to finish.";
         var parts = new List<string>();
         if (a.HasFlag(FixActions.ReplaceInFile)) parts.Add(f.FileState == FileState.Ignored ? "replace in the local file" : "replace in the file");

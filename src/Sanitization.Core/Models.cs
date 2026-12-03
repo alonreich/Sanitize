@@ -29,6 +29,7 @@ public enum FixActions
     StripPhotoGpsInHistory = 512,
     DeleteFolders = 1024,
     SetGitConfig = 2048,
+    MoveToVault = 4096,
 }
 
 public sealed class Finding
@@ -90,6 +91,18 @@ public sealed class ProjectInfo
     public int LocalOnlyCommits { get; set; }
     public bool NeedsForcePush => RemoteOnlyCommits > 0 && LocalOnlyCommits > 0;
     public List<string> Notes { get; } = [];
+    /// <summary>none = no remote; ok = every remote branch/tag tip is on this PC; unseen = the remote has commits this PC never
+    /// downloaded (so they were NOT scanned); unreachable = the remote could not be asked.</summary>
+    public string RemoteCheck { get; set; } = "none";
+    public int RemoteUnseenRefs { get; set; }
+    public bool RemoteNotChecked => RemoteCheck == "unseen";
+    /// <summary>The owner's private-data folder (ProjectDiscovery.VaultFolderName) found inside the scan folder: expected, not scanned.</summary>
+    public bool IsVault { get; init; }
+    /// <summary>..\Projects_Sensitive_Data\&lt;project folder&gt; next to this project; null for loose files and the vault itself.</summary>
+    private string FolderName => System.IO.Path.GetFileName(Path.TrimEnd('\\', '/'));
+    public string? VaultPath => TopLevelOnly || IsVault ? null
+        : System.IO.Path.GetFullPath(System.IO.Path.Combine(Path, "..", ProjectDiscovery.VaultFolderName, FolderName));
+    public string VaultDisplay(string rel) => $@"..\{ProjectDiscovery.VaultFolderName}\{FolderName}\{rel.Replace('/', '\\')}";
     public int FilesScanned { get; set; }
     public int BlobsScanned { get; set; }
 }

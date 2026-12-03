@@ -1,6 +1,18 @@
 # Changelog
 
 ## Unreleased
+### What's new for you
+- Never says "clean" when GitHub has commits this PC never downloaded: it asks GitHub (read-only) and says
+  "not checked — run git fetch, then scan again".
+- Private files you really need now get **Move to vault**: they go to `..\Projects_Sensitive_Data\<project>\` next to
+  the project (copied, checked, then removed; Undo brings them back) instead of having their real values replaced.
+- Your `Projects_Sensitive_Data` folder, if it is inside the folder you scan, is shown once as "Private vault", not as problems.
+- A git-ignored file with a long list of names (teams, people, customers) is flagged so you can move it to the vault.
+### Technical
+- `ProjectInfo.RemoteCheck` (none / ok / unseen / unreachable) from `git ls-remote --heads --tags origin` (20 s, no prompts);
+  CLI `remote_check=` field, `NOT-CHECKED` and `VAULT` records, scan exit 1 when unseen; JSON `remoteCheck`,
+  `remoteUnseenRefs`, `isVault`.
+- `FixActions.MoveToVault`, `FixPlanner.CanMoveToVault`, `Fixer.MoveToVaultAsync`; new `NameList` detector.
 
 ## v2026.11.28.0106 (2026-11-28)
 ### What's new for you

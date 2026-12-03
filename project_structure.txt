@@ -28,7 +28,9 @@ CLI OUTPUT CONTRACT (format=1, stable; extend by adding fields, never rename)
   One record per line; fields "key=value" joined by " | "; newline/CR/tab/pipe inside values escaped as \n \r \t \|.
   SANITIZE  header: version, command, root, projects, critical/high/medium/low counts, seconds
   PROJECT   name, path, git(+branch), remote (github:owner/repo | other | none), uncommitted, unpushed_commits,
-            remote_only_commits, needs_push
+            remote_only_commits, needs_push, remote_check (none | ok | unseen | unreachable)
+  NOT-CHECKED  replaces CLEAN when remote_check=unseen (remote has commits this PC never downloaded); scan exits 1
+  VAULT     the private-data folder (Projects_Sensitive_Data) inside the scan folder: expected, not scanned
   F         "  F <id8> | <SEVERITY> | <category> | value= | at=<path>:<lines> | where=file,history:N,commit-message:N,
             commit-author:N,git-remote-config,remote | state=tracked|untracked-not-committed|gitignored-never-committed|
             not-git|history-only|file | can_fix=yes|no|push | fix= or why_not= | replace= | needs=--history | context= | why="
@@ -38,7 +40,7 @@ CLI OUTPUT CONTRACT (format=1, stable; extend by adding fields, never rename)
   or blocked, 2 = error | push 0 = pushed and no stale remote branches, 1 = refused/failed.
   Ids: first 8 hex of SHA-256(projectPath.lower + "|" + Finding.Key). Stable across scans until the finding changes.
   JSON (--json): JsonReport { command, version, root, seconds, exit, projects[ { name, path, isGit, branch, gitHub,
-  uncommitted, unpushedCommits, remoteOnlyCommits, notes, findings[ { id, severity, category, value, path, lines, where,
+  uncommitted, unpushedCommits, remoteOnlyCommits, notes, remoteCheck, remoteUnseenRefs, isVault, findings[ { id, severity, category, value, path, lines, where,
   state, canFix, onlyOnRemote, needsHistory, fix, replacement, context, why } ] } ], fixes[]? }.
 
 LAYOUT
@@ -75,6 +77,7 @@ LAYOUT
 
   src\Sanitization.Core   (net10.0-windows, IsAotCompatible; ALL logic lives here and is unit-tested)
     Models.cs            Severity (Critical<High<Medium<Low), FindingKind (TextValue | WholeFile | CommitIdentity | RemoteUrl),
+                         ProjectInfo.RemoteCheck / RemoteUnseenRefs (S1), IsVault + VaultPath / VaultDisplay (S3/S4),
                          FileState, FixActions flags, Finding (Key, Id, flags InWorkingTree/InLocalHistory/OnRemote, lines,
                          snippet, Replacement editable), ProjectInfo (git state, GitHub ref, unpushed/remote-only counts),
                          ProjectScanResult, PrivateTerm.
@@ -111,7 +114,12 @@ LAYOUT
                          values dropped. PhotoLocation: JPEG EXIF GPS detection + EXIF strip (also used in history rewrite).
                          RuleSet adds this PC's MAC addresses and Windows MachineGuid as High identity rules.
     FixPlanner.cs        Per finding: which FixActions apply + plain-English description / reason it can't be fixed.
-    Fixer.cs             ApplyAsync: 1) history first (needs no uncommitted tracked changes; keeps dropped files' bytes
+                         CanMoveToVault: git-ignored, never committed, not on the remote -> MoveToVault (instead of replace).
+    NameList.cs          Longest list of name-like strings (JSON/JS array or YAML "- item" block) in a data file; >= 15 in a
+                         git-ignored file = Medium "Long list of names in a private file" (fix = move to vault).
+    Fixer.cs             MoveToVaultAsync: copy to ..\Projects_Sensitive_Data\<project folder>\<same path>, SHA-256 check, delete
+                         from the project; never overwrites a different vault copy; undo restores + removes the vault copy.
+                         ApplyAsync: 1) history first (needs no uncommitted tracked changes; keeps dropped files' bytes
                          in memory, rewrites, restores them, adds to .gitignore) 2) file replacements (atomic write,
                          journaled) 3) untrack + .gitignore 4) remote URL clean-up. UndoBatch = in-memory originals +
                          SHA-256 of what was written (undo skips files changed since). No disk backups (owner's choice).
@@ -179,8 +187,16 @@ KEY BEHAVIOURS / DECISIONS (don't "fix" these by accident)
   - Values are shown unmasked (owner's choice). Nothing sensitive is written to disk by the app except the encrypted
     settings; the report is never a file.
   - "OnRemote" comes from refs/remotes/* as of the last fetch; the app never fetches on its own before scanning.
+    Instead every scan asks the remote read-only (git ls-remote --heads --tags origin, 20 s, GCM_INTERACTIVE=never) which
+    commits its branches / tags point at. Any tip this PC doesn't have = remote_check=unseen: the project is never shown
+    as clean ("NOT-CHECKED" / GUI warning banner / report warning) until the user runs git fetch and scans again.
+  - Private vault: must-have private files live OUTSIDE the project in ..\Projects_Sensitive_Data\<project folder>\
+    (relative to the project). Findings in git-ignored, never-committed files get "Move to vault" (not replace with
+    fakes), so the owner's real values survive for their own deployment. A folder named Projects_Sensitive_Data found
+    inside the scan folder is listed once as "Private vault" and not scanned (outside the scan folder it is never seen).
+  - Other people's / team names are not detected one by one; a long list of them in a git-ignored data file is flagged.
   - Release builds refuse to ship binaries containing the builder's user name / PC name.
 
 STATUS / NEXT IDEAS
-  - Sanitization itself is not a git repo yet (build.cmd release preflight explains the one-time setup).
-  - Ideas: scan inside zip, per-rule toggles, fetch-before-scan option, GitHub secret-scanning link.
+  - Sanitization is a git repo (main); releases go through build.cmd.
+  - Ideas: scan inside zip, per-rule toggles, GitHub secret-scanning link.

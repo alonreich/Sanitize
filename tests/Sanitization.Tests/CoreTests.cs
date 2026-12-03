@@ -189,7 +189,9 @@ public class ScanAndFixTests
         Assert.Contains("REDACTED_SECRET", repo.Read("app.cs"));
 
         var after = await Scan(repo);
-        Assert.DoesNotContain(after.Findings, f => f.Severity <= Severity.High && f.CanFix);
+        Assert.DoesNotContain(after.Findings, f => f.Severity <= Severity.High && f.CanFix && f.Actions != FixActions.MoveToVault);
+        // The key file stays on disk, git-ignored; the next step offered is moving it to the private vault next to the project.
+        Assert.Contains(after.Findings, f => f.RelativePath == "sign.pfx" && f.Actions == FixActions.MoveToVault);
     }
 
     [Fact]

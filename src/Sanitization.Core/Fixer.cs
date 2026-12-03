@@ -85,6 +85,11 @@ public static class Fixer
         }
 
         progress?.Report("Fixing files…");
+        foreach (var rel in fixable.Where(f => f.Actions.HasFlag(FixActions.MoveToVault)).Select(f => f.RelativePath).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            try { if (await MoveToVaultAsync(p, rel, undo, ct)) outcome.FilesChanged++; }
+            catch (Exception e) { outcome.Errors.Add($"{rel}: {e.Message}"); }
+        }
         foreach (var group in fixable.Where(f => f.Actions.HasFlag(FixActions.ReplaceInFile) && f.Replacement is not null).GroupBy(f => f.RelativePath))
         {
             var full = Full(p, group.Key);
@@ -185,6 +190,41 @@ public static class Fixer
     }
 
     private static string Full(ProjectInfo p, string rel) => Path.Combine(p.Path, rel.Replace('/', '\\'));
+
+    /// <summary>Copies the file to ..\Projects_Sensitive_Data\&lt;project&gt;\&lt;same path&gt;, checks the copy byte for byte, then removes it
+    /// from the project. Never overwrites a different copy already in the vault. Undo puts it back and removes the vault copy.</summary>
+    internal static async Task<bool> MoveToVaultAsync(ProjectInfo p, string rel, UndoBatch undo, CancellationToken ct)
+    {
+        var vault = p.VaultPath ?? throw new InvalidOperationException("this project has no private vault folder");
+        var src = Path.GetFullPath(Full(p, rel));
+        var dst = Path.GetFullPath(Path.Combine(vault, rel.Replace('/', '\\')));
+        if (!dst.StartsWith(vault.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("path leaves the vault folder");
+        if (!File.Exists(src)) return false;
+        var data = await File.ReadAllBytesAsync(src, ct);
+        var hash = SHA256.HashData(data);
+        var copied = false;
+        if (File.Exists(dst))
+        {
+            if (!SHA256.HashData(await File.ReadAllBytesAsync(dst, ct)).AsSpan().SequenceEqual(hash))
+                throw new InvalidOperationException($"a different copy is already in {dst}; compare them by hand, nothing was moved");
+        }
+        else
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+            await AtomicWriteAsync(dst, data, ct);
+            if (!SHA256.HashData(await File.ReadAllBytesAsync(dst, ct)).AsSpan().SequenceEqual(hash))
+            {
+                File.Delete(dst);
+                throw new InvalidOperationException("the copy in the vault didn't match, nothing was moved");
+            }
+            copied = true;
+        }
+        File.SetAttributes(src, FileAttributes.Normal);
+        File.Delete(src);
+        if (copied) undo.Files.Add((dst, null, hash));
+        undo.Files.Add((src, data, SHA256.HashData(Array.Empty<byte>())));
+        return true;
+    }
 
     internal static async Task AddToGitignoreAsync(ProjectInfo p, IEnumerable<string> rels, UndoBatch? undo, CancellationToken ct)
     {

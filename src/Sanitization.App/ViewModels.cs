@@ -262,7 +262,7 @@ public sealed class ProjectViewModel : ViewModelBase
     public int FixableCount => MainItems.Count(i => i.CanFix);
     public int TotalCount => AllItems.Count();
     public bool HasFindings => TotalCount > 0;
-    public bool IsClean => !IsScanning && TotalCount == 0;
+    public bool IsClean => !IsScanning && TotalCount == 0 && !Info.RemoteNotChecked;
     public bool ShowBody => IsExpanded && !IsScanning && HasFindings;
     public bool HasLow => Low.Items.Count > 0;
     public bool CanPush => Info.IsGit && Info.OriginUrl is { Length: > 0 } && (Info.LocalOnlyCommits > 0 || Info.NeedsForcePush || AllItems.Any(i => i.Finding.OnlyOnRemote));
@@ -346,6 +346,7 @@ public sealed class ProjectViewModel : ViewModelBase
     private void RebuildChips()
     {
         Chips.Clear();
+        if (Info.IsVault) { Chips.Add(new ChipViewModel("Private vault", Palette.ChipNeutral)); return; }
         if (Info.TopLevelOnly) { Chips.Add(new ChipViewModel("Loose files", Palette.ChipNeutral)); return; }
         if (!Info.IsGit) { Chips.Add(new ChipViewModel("Not a git repo", Palette.ChipNeutral)); return; }
         Chips.Add(new ChipViewModel(string.IsNullOrEmpty(Info.Branch) ? "Git" : $"Git · {Info.Branch}", Palette.ChipFile));
@@ -361,6 +362,8 @@ public sealed class ProjectViewModel : ViewModelBase
     {
         Banners.Clear();
         var remote = Info.GitHub is not null ? "GitHub" : "the remote";
+        if (Info.RemoteNotChecked)
+            Banners.Add(new BannerViewModel($"{remote} has commits this PC never downloaded, so they were NOT checked. Run \"git fetch\" in this repo, then scan again.", Palette.Warning, Palette.WarningText));
         if (Info.NeedsForcePush || AllItems.Any(i => i.Finding.OnlyOnRemote))
             Banners.Add(new BannerViewModel($"The history here is clean, but {remote} still has the old commits. Click \"{PushText}\" to finish.", Palette.Warning, Palette.WarningText));
         if (Info.HasUncommittedChanges && AllItems.Any(i => FixPlanner.TouchesHistory(i.Finding)))

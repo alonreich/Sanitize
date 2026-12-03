@@ -36,6 +36,14 @@ in **My private info**.
 📄 current files (committed, not-yet-committed, **and git-ignored** — they leak when you zip & share) ·
 🕘 every old commit, branch and tag · ✉️ commit messages & author e-mails · 🌍 what GitHub still has.
 
+Never says "clean" when GitHub has commits this PC never downloaded: it asks GitHub (read-only) and tells you to
+`git fetch` first.
+
+**Private vault.** Must-have private files (real configs, keys) don't belong in a project. For git-ignored files the
+fix is **Move to vault**: the file goes to `..\Projects_Sensitive_Data\<project>\` next to your projects (copied,
+checked, then removed). That folder, if it sits inside the folder you scan, is shown once as "Private vault" and not
+scanned. A git-ignored file with a long list of names (teams, people, customers) is flagged too.
+
 ## Two ways to run it
 
 | | For | Run |
