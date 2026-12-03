@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## v2026.12.03.0836 (2026-12-03)
 ### What's new for you
 - Never says "clean" when GitHub has commits this PC never downloaded: it asks GitHub (read-only) and says
   "not checked — run git fetch, then scan again".
