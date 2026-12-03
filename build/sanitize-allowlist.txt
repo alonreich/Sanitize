@@ -1,0 +1,3 @@
+# Accepted on purpose by the owner. Format: key=pattern;key=pattern (keys: severity, category, value, path, state; * and ? wildcards).
+# The GitHub account name is public (it is in every repo URL) and apps use it for update links.
+category=Your GitHub / git user name;value=alonreich
