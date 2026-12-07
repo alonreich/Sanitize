@@ -129,6 +129,14 @@ LAYOUT
                          worktree links, lost-found, stash note), annotated tags, commit identities (AddIdentity: real e-mails,
                          GitHub noreply handles, real or known names), infrastructure dumps (>= 10 private IPs or >= 8
                          lower-case hosts of one domain; in code only inside string literals), git bundles, .gz programs.
+    Scanner.Deep.cs      S1 ScanShippedProgramsAsync: PE RSDS .pdb path of untracked .exe/.dll (not bin/obj/dot folders) under the
+                         project or its parent (Medium) or with identity (High); no auto-fix (rebuild with /PDBALTPATH:%_PDB%).
+                         S2 ScanOldObjectsAsync: git fsck --unreachable --no-reflogs blobs/commits/tags (reflog-held pre-rewrite
+                         history) -> one "Old git data kept only on this PC" row, FixActions.PruneOldObjects (reflog expire --all
+                         + gc --prune=now; needs --history, allowed with uncommitted changes). Values already reported elsewhere skipped.
+                         Scanner.FoldGeneratedLogs (S3): findings in never-committed .log/.trx/TestResults files -> one row per
+                         project, FixActions.DeleteFiles (Finding.Files). RuleSet.LocalFolderCategory: the project's parent folder
+                         (MachineIdentity.ProjectParent), replacement ".."; Low when history-only or in ignored/untracked files.
     HistoryRewriter.cs   refs that point at trees (tool snapshots) are rebuilt first in a private GIT_INDEX_FILE
                          (RewriteTreeRefsAsync), then git fast-export (refs except refs/remotes/* and refs/stash; signed tags/commits stripped) ->
                          in-memory filter (blob replacement, message replacement, identity rewrite, dropped paths) ->
@@ -184,6 +192,8 @@ KEY BEHAVIOURS / DECISIONS (don't "fix" these by accident)
     files are skipped. In code files, host names count only inside string literals.
   - Build folders are deleted only when named bin / obj / TestResults, inside the project and untracked;
     .git/lost-found only by its exact path.
+  - Generated log / test-result files are deleted (DeleteFiles) only when untracked, inside the project and named like
+    Patterns.LogOrTestResult. Old git data is pruned only with history consent; branches, tags and files stay as they are.
   - Values are shown unmasked (owner's choice). Nothing sensitive is written to disk by the app except the encrypted
     settings; the report is never a file.
   - "OnRemote" comes from refs/remotes/* as of the last fetch; the app never fetches on its own before scanning.

@@ -21,6 +21,22 @@ public static class FixPlanner
                 if (a == FixActions.None && f.OnRemote) a = FixActions.PushToFinish;
                 break;
             case FindingKind.WholeFile:
+                if (f.Category == Scanner.OldObjectsCategory)
+                {
+                    if (p.IsGit) a = FixActions.PruneOldObjects;
+                    break;
+                }
+                if (f.Category == Scanner.ShippedPdbCategory)
+                {
+                    noFix = "Rebuild it without the folder path: NativeAOT / C++ add the linker option /PDBALTPATH:%_PDB% " +
+                            "(.NET: <LinkerArg Include=\"/PDBALTPATH:%25_PDB%25\" />); managed .NET builds use <PathMap> or <DeterministicSourcePaths>.";
+                    break;
+                }
+                if (f.Files.Count > 0)
+                {
+                    a = FixActions.DeleteFiles;
+                    break;
+                }
                 if (f.Folders.Count > 0)
                 {
                     a = FixActions.DeleteFolders;
@@ -92,6 +108,8 @@ public static class FixPlanner
         if (a.HasFlag(FixActions.StripPhotoGpsInHistory)) parts.Add("strip it from every old version in git history");
         if (a.HasFlag(FixActions.CleanRemoteUrl)) parts.Add("remove the password from the remote URL");
         if (a.HasFlag(FixActions.DeleteFolders)) parts.Add($"delete {(f.Folders.Count == 1 ? "the folder" : $"these {f.Folders.Count} folders")} (build output is rebuilt next build; this can't be undone)");
+        if (a.HasFlag(FixActions.DeleteFiles)) parts.Add($"delete {(f.Files.Count == 1 ? "the file" : $"these {f.Files.Count} generated files")} (rebuilt on the next run; this can't be undone)");
+        if (a.HasFlag(FixActions.PruneOldObjects)) parts.Add("make git forget the old data for good (git reflog expire --all + git gc --prune=now; branches, tags and your files are untouched; this can't be undone)");
         if (a.HasFlag(FixActions.SetGitConfig))
             parts.Add(f.ConfigKey?.StartsWith("worktree:", StringComparison.Ordinal) == true ? "make git forget the missing worktree (git worktree prune)"
                 : $"set this repo's git {f.ConfigKey} to {f.Replacement}");
@@ -99,5 +117,8 @@ public static class FixPlanner
         return char.ToUpperInvariant(s[0]) + s[1..] + ".";
     }
 
-    public static bool TouchesHistory(Finding f) => (f.Actions & (FixActions.RewriteHistory | FixActions.DropFromHistory | FixActions.RewriteIdentity | FixActions.StripPhotoGpsInHistory)) != 0;
+    public static bool TouchesHistory(Finding f) => (f.Actions & (FixActions.RewriteHistory | FixActions.DropFromHistory | FixActions.RewriteIdentity | FixActions.StripPhotoGpsInHistory | FixActions.PruneOldObjects)) != 0;
+
+    /// <summary>History work that rewrites commits (needs a clean working tree), as opposed to only pruning old objects.</summary>
+    public static bool RewritesHistory(Finding f) => (f.Actions & (FixActions.RewriteHistory | FixActions.DropFromHistory | FixActions.RewriteIdentity | FixActions.StripPhotoGpsInHistory)) != 0;
 }

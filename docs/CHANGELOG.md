@@ -1,6 +1,23 @@
 # Changelog
 
 ## Unreleased
+### What's new for you
+- Finds fixed folder paths of this PC (like `C:\Work\...`, the folder that holds your project) and suggests a
+  relative path (`..\`) instead. Shared files: Medium; old commits and never-committed local files: Low.
+- Programs you build (e.g. `.\compiled\App.exe`, even git-ignored) are checked for the build folder hidden in their
+  debug record, with the exact build setting that removes it.
+- Old git data that only git's reflog still keeps (for example the history from before a clean-up) is now scanned.
+  If it still holds your name, user name or e-mail you get one row; its fix makes git forget it for good (needs history consent).
+- Logs and test reports (TRX, `.log`) that name your PC, user or folders are one row per project instead of three
+  rows per file, and the fix deletes them (they are rebuilt next run) instead of moving them to the vault.
+### Technical
+- `MachineIdentity.ProjectParent` / `ParentWorthReporting` + `RuleSet.LocalFolderCategory` rule (Binary, replacement `..`,
+  demoted to Low when history-only or in ignored / untracked files; not used for bin / obj).
+- `Scanner.Deep.cs`: `ScanShippedProgramsAsync` (PE RSDS `.pdb` path of untracked .exe / .dll outside bin / obj / dot folders;
+  Medium when under the project or its parent, High with identity) and `ScanOldObjectsAsync` (`git fsck --unreachable --no-reflogs`
+  blobs / commits / tags, values not already reported elsewhere).
+- `Scanner.FoldGeneratedLogs`; new `FixActions.DeleteFiles` (`Finding.Files`) and `FixActions.PruneOldObjects`
+  (`reflog expire --all` + `gc --prune=now`, needs `--history`, works with uncommitted changes); `FixPlanner.RewritesHistory`.
 
 ## v2026.12.03.0836 (2026-12-03)
 ### What's new for you

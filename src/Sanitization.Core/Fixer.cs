@@ -21,6 +21,7 @@ public sealed class FixOutcome
     public int FilesChanged { get; set; }
     public int ItemsFixed { get; set; }
     public bool HistoryRewritten { get; set; }
+    public bool OldObjectsPruned { get; set; }
     public string? HistoryBlocked { get; set; }
     public List<string> Errors { get; } = [];
 }
@@ -34,7 +35,8 @@ public static class Fixer
         var fixable = selected.Where(f => f.CanFix).ToList();
         if (fixable.Count == 0) return outcome;
 
-        var historyItems = fixable.Where(FixPlanner.TouchesHistory).ToList();
+        var historyItems = fixable.Where(FixPlanner.RewritesHistory).ToList();
+        var pruneItems = fixable.Where(f => f.Actions.HasFlag(FixActions.PruneOldObjects)).ToList();
         if (historyItems.Count > 0 && p.IsGit)
         {
             if (!allowHistory) outcome.HistoryBlocked = "You chose to fix files only.";
@@ -84,7 +86,36 @@ public static class Fixer
             }
         }
 
+        if (pruneItems.Count > 0 && p.IsGit)
+        {
+            if (!allowHistory) outcome.HistoryBlocked ??= "You chose to fix files only.";
+            else
+            {
+                progress?.Report("Making git forget old data…");
+                var expire = await Git.RunAsync(p.Path, ct, "reflog", "expire", "--expire=now", "--expire-unreachable=now", "--all");
+                var gc = expire.Ok ? await Git.RunAsync(p.Path, ct, "gc", "--prune=now", "--quiet") : expire;
+                if (gc.Ok) outcome.OldObjectsPruned = true;
+                else outcome.Errors.Add("Pruning old git data failed: " + gc.StdErr.Trim());
+            }
+        }
+
         progress?.Report("Fixing files…");
+        foreach (var f in fixable.Where(f => f.Actions.HasFlag(FixActions.DeleteFiles)))
+            foreach (var rel in f.Files)
+            {
+                var full = Path.GetFullPath(Full(p, rel));
+                var inside = full.StartsWith(Path.GetFullPath(p.Path).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+                if (!inside || !Patterns.LogOrTestResult().IsMatch(rel.Replace('\\', '/'))) { outcome.Errors.Add($"{rel}: not a log / test-result file, left alone."); continue; }
+                if (p.IsGit && (await Git.TryOutAsync(p.Path, ct, "ls-files", "-c", "--", rel)).Trim().Length > 0) { outcome.Errors.Add($"{rel}: tracked by git, left alone."); continue; }
+                try
+                {
+                    if (!File.Exists(full)) continue;
+                    File.SetAttributes(full, FileAttributes.Normal);
+                    File.Delete(full);
+                    outcome.FilesChanged++;
+                }
+                catch (Exception e) { outcome.Errors.Add($"{rel}: {e.Message}"); }
+            }
         foreach (var rel in fixable.Where(f => f.Actions.HasFlag(FixActions.MoveToVault)).Select(f => f.RelativePath).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             try { if (await MoveToVaultAsync(p, rel, undo, ct)) outcome.FilesChanged++; }
@@ -185,7 +216,8 @@ public static class Fixer
                 catch (Exception e) { outcome.Errors.Add($"{rel}: {e.Message}"); }
             }
 
-        outcome.ItemsFixed = fixable.Count(f => !FixPlanner.TouchesHistory(f) || outcome.HistoryRewritten);
+        outcome.ItemsFixed = fixable.Count(f => f.Actions.HasFlag(FixActions.PruneOldObjects) ? outcome.OldObjectsPruned
+            : !FixPlanner.TouchesHistory(f) || outcome.HistoryRewritten);
         return outcome;
     }
 

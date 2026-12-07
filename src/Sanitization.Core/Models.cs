@@ -30,6 +30,10 @@ public enum FixActions
     DeleteFolders = 1024,
     SetGitConfig = 2048,
     MoveToVault = 4096,
+    /// <summary>Delete generated log / test-result files listed in <see cref="Finding.Files"/> (never committed; rebuilt on the next run).</summary>
+    DeleteFiles = 8192,
+    /// <summary>Make git forget old commits kept only by reflogs / unreachable objects (reflog expire + gc --prune=now).</summary>
+    PruneOldObjects = 16384,
 }
 
 public sealed class Finding
@@ -58,6 +62,8 @@ public sealed class Finding
     public string? RemoteName { get; init; }
     public string? ConfigKey { get; init; }
     public List<string> Folders { get; } = [];
+    /// <summary>Generated files folded into this one row (FixActions.DeleteFiles).</summary>
+    public List<string> Files { get; } = [];
 
     public string Key => $"{(int)Kind}|{RelativePath}|{Value}";
 

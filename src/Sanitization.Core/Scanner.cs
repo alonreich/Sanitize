@@ -91,14 +91,49 @@ public sealed partial class Scanner(RuleSet rules)
         var localName = project.IsGit ? (await Git.TryOutAsync(project.Path, ct, "config", "--local", "--get", "user.name")).Trim() : "";
         var origin = project.IsGit ? (await Git.TryOutAsync(project.Path, ct, "remote", "get-url", "origin")).Trim() : "";
         var owner = Patterns.GitHubRemote().Match(System.Text.RegularExpressions.Regex.Replace(origin, @"://[^/@\s]+@", "://"));
-        id = id.WithProject(localName, localEmail, owner.Success ? owner.Groups[1].Value : null);
+        id = id.WithProject(localName, localEmail, owner.Success ? owner.Groups[1].Value : null, project.TopLevelOnly ? null : project.Path);
         var rules = new RuleSet(id, terms, localEmail.Length > 0 ? [localEmail] : [], ignored, context.Orgs.All);
         var scanner = new Scanner(rules) { _p = project, _ctx = context };
         await scanner.RunAsync(progress, ct);
         await scanner.PostPassAsync(ignored, ct);
-        var list = Condense(project, scanner._findings.Values.ToList());
+        // S1: a folder path that survives only in old commits is worth knowing about, but not worth a history rewrite by default.
+        // The same goes for never-committed local files (build.log always names the build folder): only shared files are Medium.
+        foreach (var f in scanner._findings.Values.Where(f => f.Category == RuleSet.LocalFolderCategory
+                     && (!f.InWorkingTree || f.FileState is FileState.Ignored or FileState.Untracked)))
+            lock (f) f.Severity = Severity.Low;
+        var list = Condense(project, FoldGeneratedLogs(project, scanner._findings.Values.ToList()));
         foreach (var f in list) FixPlanner.Plan(project, f);
         return new ProjectScanResult { Project = project, Findings = FindingOrdering.Sort(list).ToList(), Duration = sw.Elapsed };
+    }
+
+    public const string GeneratedLogsCategory = "Logs / test results contain your PC info";
+    private const string GeneratedLogsWhy = "Logs and test reports written on this PC record your PC name, Windows user name or folder paths. " +
+        "They are never committed, but anyone you share or zip the folder with sees them. They are rebuilt on the next run, so deleting them is safe; " +
+        "better still, stop the tool that writes them from recording it (e.g. no TRX logger).";
+
+    /// <summary>S3: every finding in never-committed log / test-result files becomes ONE row per project (one value can otherwise show up
+    /// three times per file, e.g. "PC\user", "PC" and "user"), fixed by deleting the files instead of moving them to the vault.</summary>
+    internal static List<Finding> FoldGeneratedLogs(ProjectInfo p, List<Finding> findings)
+    {
+        static bool IsGeneratedLog(Finding f) =>
+            f.Kind == FindingKind.TextValue && f.InWorkingTree && !f.InLocalHistory && !f.OnRemote && !f.InsideDocument
+            && f.FileState is FileState.Ignored or FileState.Untracked or FileState.NotGit
+            && f.RelativePath.Length > 0 && Patterns.LogOrTestResult().IsMatch(f.RelativePath);
+        var logs = findings.Where(IsGeneratedLog).ToList();
+        if (logs.Count == 0) return findings;
+        var files = logs.Select(f => f.RelativePath).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        var folders = files.Select(r => r.Contains('/') ? r[..r.IndexOf('/')] : r).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var values = logs.OrderBy(f => f.Severity).Select(f => f.Value).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var kinds = logs.Select(f => Lower(f.Category)).Distinct().ToList();
+        var row = new Finding
+        {
+            ProjectPath = p.Path, Kind = FindingKind.WholeFile, Severity = logs.Min(f => f.Severity), Category = GeneratedLogsCategory, Why = GeneratedLogsWhy,
+            Value = string.Join(", ", folders.Take(4)) + (folders.Count > 4 ? ", …" : ""), RelativePath = folders[0], Inspectable = false,
+            FileState = logs[0].FileState, InWorkingTree = true,
+            Snippet = $"{files.Count} file(s) contain your {string.Join(", ", kinds)}: {string.Join(", ", values.Take(4))}{(values.Count > 4 ? ", …" : "")}",
+        };
+        row.Files.AddRange(files);
+        return findings.Except(logs).Append(row).ToList();
     }
 
     public const int CondenseThreshold = 15;
@@ -146,12 +181,14 @@ public sealed partial class Scanner(RuleSet rules)
         });
         await ScanImagesAsync(files, progress, ct);
         await ScanBuildOutputAsync(ct);
+        await ScanShippedProgramsAsync(ct);
         if (!_p.IsGit) return;
         await ScanGitMetadataAsync(ct);
         await ScanRemotesAsync(ct);
         await ScanCommitsAsync(ct);
         await ScanTagsAsync(ct);
         await ScanHistoryAsync(progress, ct);
+        await ScanOldObjectsAsync(progress, ct);
     }
 
     private async Task ReadProjectStateAsync(CancellationToken ct)

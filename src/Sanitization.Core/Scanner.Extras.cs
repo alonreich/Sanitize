@@ -214,7 +214,7 @@ public sealed partial class Scanner
                     data = await File.ReadAllBytesAsync(file, ct);
                 }
                 catch { continue; }
-                var found = rules.ScanBinary(data);
+                var found = rules.ScanBinary(data).Where(r => r.Category != RuleSet.LocalFolderCategory).ToList();
                 if (found.Count == 0) continue;
                 hitDirs.Add(dir);
                 foreach (var k in found) kinds.Add(k.Category.ToLowerInvariant());

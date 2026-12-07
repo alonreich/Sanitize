@@ -26,9 +26,33 @@ public sealed class MachineIdentity
     public List<string> ExtraEmails { get; init; } = [];
     /// <summary>Employer / organisation names (Windows registered organisation, Office company, OneDrive for Business folder).</summary>
     public List<string> Organisations { get; init; } = [];
+    /// <summary>The folder that holds the scanned project on this PC (e.g. C:\Work); empty when unknown or not worth reporting.</summary>
+    public string ProjectParent { get; init; } = "";
+
+    private static readonly HashSet<string> SystemRoots = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Windows", "Program Files", "Program Files (x86)", "ProgramData", "Users", "Documents and Settings", "Temp", "tmp",
+    };
+
+    /// <summary>Parent folder of <paramref name="projectPath"/> when it says something about this PC's layout: not a drive root, not a
+    /// profile path (the user-name rule covers those), not a Windows system folder.</summary>
+    public static string ParentWorthReporting(string? projectPath)
+    {
+        if (string.IsNullOrWhiteSpace(projectPath)) return "";
+        string parent;
+        try { parent = Path.GetDirectoryName(Path.GetFullPath(projectPath).TrimEnd('\\', '/')) ?? ""; }
+        catch { return ""; }
+        var root = Path.GetPathRoot(parent) ?? "";
+        if (parent.Length <= root.Length || !System.Text.RegularExpressions.Regex.IsMatch(root, @"^[A-Za-z]:\\$")) return "";
+        var segments = parent[root.Length..].Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0 || SystemRoots.Contains(segments[0])) return "";
+        var temp = Path.GetTempPath().TrimEnd('\\');
+        if (parent.StartsWith(temp, StringComparison.OrdinalIgnoreCase)) return "";
+        return parent.TrimEnd('\\');
+    }
 
     /// <summary>Same identity plus what one repo reveals: its local git name / e-mail and its GitHub owner.</summary>
-    public MachineIdentity WithProject(string? gitName, string? gitEmail, string? gitHubOwner)
+    public MachineIdentity WithProject(string? gitName, string? gitEmail, string? gitHubOwner, string? projectPath = null)
     {
         var names = new List<string>(FullNames);
         var handles = new List<string>(Handles);
@@ -40,6 +64,7 @@ public sealed class MachineIdentity
         {
             UserName = UserName, MachineName = MachineName, DnsDomain = DnsDomain, Fqdn = Fqdn, Sid = Sid, GlobalGitEmail = GlobalGitEmail,
             LanIps = LanIps, MacAddresses = MacAddresses, MachineGuid = MachineGuid, Organisations = Organisations,
+            ProjectParent = ProjectParent.Length > 0 || projectPath is null ? ProjectParent : ParentWorthReporting(projectPath),
             FullNames = names.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             Handles = handles.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             ExtraEmails = emails.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
@@ -226,6 +251,7 @@ public sealed record Hit(Rule Rule, string Value, string? Replacement, int Index
 public sealed class RuleSet
 {
     public const string WhySecret = "Anyone who sees this can use the account or service it belongs to.";
+    public const string LocalFolderCategory = "A folder path from this PC";
 
     private static readonly HashSet<string> CodeRoots = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -371,6 +397,14 @@ public sealed class RuleSet
             _rules.Add(new Rule { Category = "Your network card's MAC address", Regex = new Regex(@"(?<![0-9A-Fa-f])" + rx + @"(?![0-9A-Fa-f])", RegexOptions.IgnoreCase),
                 Severity = Severity.High, Why = "Uniquely identifies this PC's network card (and can locate you via Wi-Fi databases).",
                 Replace = PersonalData.ReplaceMac, Binary = true, PlaceholderKind = "mac" });
+        }
+        if (id.ProjectParent.Length >= 4)
+        {
+            var segs = id.ProjectParent.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
+            var rx = @"(?<![A-Za-z0-9_])" + Regex.Escape(segs[0]) + @"[\\/]+" + string.Join(@"[\\/]+", segs.Skip(1).Select(Regex.Escape)) + @"(?![A-Za-z0-9_-])";
+            _rules.Add(new Rule { Category = LocalFolderCategory, Regex = new Regex(rx, ci), Severity = Severity.Medium, Binary = true,
+                Why = "A fixed folder path from your PC: it shows how your disk is laid out and breaks on every other PC. Use a path relative to the project (..\\ is the folder that holds it).",
+                Replace = _ => ".." });
         }
         if (id.MachineGuid.Length >= 32)
             _rules.Add(new Rule { Category = "Your Windows machine ID", Regex = new Regex(Heuristics.Bounded(id.MachineGuid), RegexOptions.IgnoreCase),
