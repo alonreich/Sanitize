@@ -3,6 +3,8 @@ using System.Text.RegularExpressions;
 
 namespace Sanitization.Core;
 
+public enum CheckScope { Everything, Staged, Push }
+
 public sealed class CheckResult
 {
     public required ProjectInfo Project { get; init; }
@@ -20,13 +22,14 @@ public sealed partial class Scanner
     private const string EmptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
     public static async Task<CheckResult> CheckAsync(ProjectInfo project, MachineIdentity id, IReadOnlyList<PrivateTerm> terms,
-        IEnumerable<string> ignoredValues, ScanContext context, CancellationToken ct)
+        IEnumerable<string> ignoredValues, ScanContext context, CancellationToken ct,
+        CheckScope scope = CheckScope.Everything, IReadOnlyList<string>? revisions = null)
     {
         var scanner = await CreateAsync(project, id, terms, ignoredValues.ToList(), context, ct);
-        return await scanner.CheckAsync(ct);
+        return await scanner.CheckAsync(scope, revisions is { Count: > 0 } ? revisions : ["HEAD"], ct);
     }
 
-    private async Task<CheckResult> CheckAsync(CancellationToken ct)
+    private async Task<CheckResult> CheckAsync(CheckScope scope, IReadOnlyList<string> revisions, CancellationToken ct)
     {
         var branch = (await Git.TryOutAsync(_p.Path, ct, "branch", "--show-current")).Trim();
         var origin = (await Git.TryOutAsync(_p.Path, ct, "remote", "get-url", "origin")).Trim();
@@ -40,23 +43,32 @@ public sealed partial class Scanner
         }
 
         var files = new List<(string Rel, FileState State)>();
-        foreach (var rel in Git.SplitZ(await Git.TryOutAsync(_p.Path, ct, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", published)))
-            files.Add((rel, FileState.Tracked));
-        foreach (var rel in Git.SplitZ(await Git.TryOutAsync(_p.Path, ct, "ls-files", "-z", "-o", "--exclude-standard")))
-            files.Add((rel, FileState.Untracked));
-        Parallel.ForEach(files, new ParallelOptions { CancellationToken = ct }, f => ScanWorkingFile(f.Rel, f.State));
-        await ScanImagesAsync(files, null, ct);
-        await ScanStagedAsync(ct);
+        if (scope == CheckScope.Everything)
+        {
+            foreach (var rel in Git.SplitZ(await Git.TryOutAsync(_p.Path, ct, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", published)))
+                files.Add((rel, FileState.Tracked));
+            foreach (var rel in Git.SplitZ(await Git.TryOutAsync(_p.Path, ct, "ls-files", "-z", "-o", "--exclude-standard")))
+                files.Add((rel, FileState.Untracked));
+            Parallel.ForEach(files, new ParallelOptions { CancellationToken = ct }, f => ScanWorkingFile(f.Rel, f.State));
+            await ScanImagesAsync(files, null, ct);
+        }
+        var staged = scope == CheckScope.Push ? 0 : await ScanStagedAsync(scope == CheckScope.Staged, ct);
         await ScanRemotesAsync(ct);
 
-        var commits = SplitLines(await Git.TryOutAsync(_p.Path, ct, "rev-list", "HEAD", "--not", "--remotes")).Count();
-        if (commits > 0)
+        var commits = 0;
+        var noCommitYet = (await Git.TryOutAsync(_p.Path, ct, "rev-parse", "--verify", "-q", "HEAD")).Trim().Length == 0;
+        if (scope != CheckScope.Staged && !(noCommitYet && revisions is ["HEAD"]))
         {
-            await ScanCommitsAsync(ct, unpushedOnly: true);
-            await ScanObjectsAsync(ParseObjects(await Git.TryOutAsync(_p.Path, ct, "rev-list", "--objects", "HEAD", "--not", "--remotes")), [], null, ct);
+            string[] range = [.. revisions, "--not", "--remotes"];
+            commits = SplitLines(await Git.OutAsync(_p.Path, ct, ["rev-list", .. range])).Count();
+            if (commits > 0)
+            {
+                await ScanCommitsAsync(ct, range);
+                await ScanObjectsAsync(ParseObjects(await Git.OutAsync(_p.Path, ct, ["rev-list", "--objects", .. range])), [], null, ct);
+            }
         }
         var identity = NextIdentity().Match(await Git.TryOutAsync(_p.Path, ct, "var", "GIT_AUTHOR_IDENT"));
-        if (identity.Success) AddIdentity(identity.Groups[1].Value, identity.Groups[2].Value, NextCommit, isLocal: true, isRemote: false);
+        if (identity.Success && scope != CheckScope.Push) AddIdentity(identity.Groups[1].Value, identity.Groups[2].Value, NextCommit, isLocal: true, isRemote: false);
 
         var owner = Patterns.GitHubRemote().Match(origin) is { Success: true } m ? m.Groups[1].Value : null;
         var allow = await AllowList.LoadAsync(_p.Path, ct);
@@ -78,7 +90,7 @@ public sealed partial class Scanner
         }
         return new CheckResult
         {
-            Project = _p, Findings = result, Files = files.Count, Commits = commits, AlreadyPublic = alreadyPublic, Allowed = allowed, Low = low,
+            Project = _p, Findings = result, Files = scope == CheckScope.Staged ? staged : files.Count, Commits = commits, AlreadyPublic = alreadyPublic, Allowed = allowed, Low = low,
             Identity = identity.Success ? $"{identity.Groups[1].Value} <{identity.Groups[2].Value}>" : "not set",
         };
     }
@@ -88,16 +100,22 @@ public sealed partial class Scanner
     [GeneratedRegex(@"^(.*?) <([^>]*)>")]
     private static partial Regex NextIdentity();
 
-    private async Task ScanStagedAsync(CancellationToken ct)
+    private async Task<int> ScanStagedAsync(bool all, CancellationToken ct)
     {
         var unstaged = Git.SplitZ(await Git.TryOutAsync(_p.Path, ct, "diff", "--name-only", "-z", "--no-renames")).ToHashSet(StringComparer.Ordinal);
-        if (unstaged.Count == 0) return;
-        foreach (var rel in Git.SplitZ(await Git.TryOutAsync(_p.Path, ct, "diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=d")))
+        if (!all && unstaged.Count == 0) return 0;
+        var blobs = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var count = 0;
+        foreach (var rel in Git.SplitZ(await Git.OutAsync(_p.Path, ct, "diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=d")))
         {
-            if (!unstaged.Contains(rel)) continue;
+            if (!all && !unstaged.Contains(rel)) continue;
             var sha = (await Git.TryOutAsync(_p.Path, ct, "rev-parse", "--verify", "-q", ":" + rel)).Trim();
-            if (sha.Length > 0) await ScanObjectsAsync(new Dictionary<string, List<string>>(StringComparer.Ordinal) { [sha] = [rel] }, [], null, ct);
+            if (sha.Length == 0) continue;
+            count++;
+            if (blobs.TryGetValue(sha, out var paths)) paths.Add(rel); else blobs[sha] = [rel];
         }
+        await ScanObjectsAsync(blobs, [], null, ct);
+        return count;
     }
 
     private bool OnlyInOwnLinks(Finding f, string owner)

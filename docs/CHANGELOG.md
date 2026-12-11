@@ -2,6 +2,7 @@
 
 ## Unreleased
 ### What's new for you
+- Every commit and push in your projects now gets the quick leak check first. A leak stops it, with the reason on screen.
 - New quick check before you commit: `ai-sanitize check` takes about a second and tells you only what your next push would
   newly make public, including the name and e-mail your next commit would carry.
 - New small program `remove-comments.exe`: lists the comments in your code, asks once, and removes them. It knows every common
@@ -17,12 +18,17 @@
 - Logs and test reports (TRX, `.log`) that name your PC, user or folders are one row per project instead of three
   rows per file, and the fix deletes them (they are rebuilt next run) instead of moving them to the vault.
 ### Technical
+- `ai-sanitize check --staged` (index and commit identity) and `check --push <commits>` (commits no remote has), used by
+  `developer_tools/git-hooks/{leak-check,pre-commit,pre-push}`; `pre-push` also runs `git lfs pre-push` where LFS is used.
+- `developer_tools/Sync-Projects.ps1` (was `Sync-AgentRules.ps1`) also installs these hooks and copies `build/RepoBuild`, whose
+  differing versions are merged here (release asset checks, `PublishScript`, `TechChangelogFormat`).
+- Dependabot: monthly grouped updates for NuGet and GitHub Actions.
 - `Scanner.Check.cs` (`Scanner.CheckAsync`, `CheckResult`, `AllowList`), CLI command `check`; `Scanner.CreateAsync`, `ScanCommitsAsync(unpushedOnly)`
   and `ScanObjectsAsync` split out of the full scan.
 - `PlaceholderMap`: per-kind capacity and next-free index; repairing 7,000 stored duplicates took 27 s.
 - `ValidateIp` drops octets with a leading zero and values inside SVG path data (`Patterns.SvgPathBefore`); `LocalPhone` ignores decimals.
 - New `src/Sanitization.Comments` (`remove-comments.exe`, NativeAOT); the old `developer_tools/CommentRemover` is gone.
-- New `AGENTS.md`, `docs/agents/AGENTS.shared.md` and `developer_tools/Sync-AgentRules.ps1`: one order of work for all repositories.
+- New `AGENTS.md`, `docs/agents/AGENTS.shared.md` and `developer_tools/Sync-Projects.ps1`: one order of work for all repositories.
 - `MachineIdentity.ProjectParent` / `ParentWorthReporting` + `RuleSet.LocalFolderCategory` rule (Binary, replacement `..`,
   demoted to Low when history-only or in ignored / untracked files; not used for bin / obj).
 - `Scanner.Deep.cs`: `ScanShippedProgramsAsync` (PE RSDS `.pdb` path of untracked .exe / .dll outside bin / obj / dot folders;

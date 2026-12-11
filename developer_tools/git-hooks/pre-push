@@ -1,0 +1,9 @@
+#!/bin/sh
+refs=$(cat)
+shas=$(printf '%s\n' "$refs" | while read -r _ sha _; do
+  case $sha in *[!0]*) echo "$sha" ;; esac
+done)
+if [ -n "$shas" ]; then "$(dirname "$0")/leak-check" --push $shas || exit 1; fi
+if [ -n "$refs" ] && grep -qs 'filter=lfs' "$(git rev-parse --show-toplevel)/.gitattributes"; then
+  printf '%s\n' "$refs" | git lfs pre-push "$@" || exit 1
+fi

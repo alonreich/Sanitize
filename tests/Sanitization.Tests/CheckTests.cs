@@ -8,12 +8,12 @@ public class CheckTests
 {
     private const string RealIp = "198." + "20.47.61";
 
-    private static async Task<(int Code, string Out)> Check(string path)
+    private static async Task<(int Code, string Out)> Check(string path, params string[] more)
     {
         var o = new StringWriter();
         var old = SettingsStore.Directory_;
         SettingsStore.Directory_ = Path.Combine(Path.GetTempPath(), "sanitization-tests", "check-" + Guid.NewGuid().ToString("N"));
-        try { return (await CliApp.RunAsync(["check", path], o, o), o.ToString()); }
+        try { return (await CliApp.RunAsync(["check", path, .. more], o, o), o.ToString()); }
         finally { SettingsStore.Directory_ = old; }
     }
 
@@ -74,6 +74,56 @@ public class CheckTests
         var (code, text) = await Check(staged.Path);
         Assert.Equal(1, code);
         Assert.Contains("at=b.md", text);
+    }
+
+    [Fact]
+    public async Task The_commit_hook_sees_only_what_is_staged()
+    {
+        using var bare = new TestRepo(false);
+        using var repo = Published(bare);
+        repo.Write("not-staged.md", "token " + Fakes.GitHubToken + "\n");
+        repo.Write("good.md", "fine\n");
+        repo.Git("add", "good.md");
+        var clean = await Check(repo.Path, "--staged");
+        Assert.True(clean.Code == 0, clean.Out);
+        Assert.Contains("files=1 ", clean.Out);
+
+        repo.Write("bad.md", "token " + Fakes.GitHubToken + "\n");
+        repo.Git("add", "bad.md");
+        repo.Write("bad.md", "gone\n");
+        var leak = await Check(repo.Path, "--staged");
+        Assert.Equal(1, leak.Code);
+        Assert.Contains("at=bad.md", leak.Out);
+        Assert.DoesNotContain("not-staged", leak.Out);
+    }
+
+    [Fact]
+    public async Task The_push_hook_sees_only_the_pushed_commits()
+    {
+        using var bare = new TestRepo(false);
+        using var repo = Published(bare);
+        repo.Write("good.md", "fine\n");
+        repo.Commit("second");
+        var good = repo.Git("rev-parse", "HEAD").Trim();
+        repo.Write("bad.md", "token " + Fakes.GitHubToken + "\n");
+        repo.Git("add", "bad.md");
+        Assert.Equal(0, (await Check(repo.Path, "--push", good)).Code);
+        repo.Commit("third");
+        Assert.Equal(0, (await Check(repo.Path, "--push", good)).Code);
+        Assert.Equal(1, (await Check(repo.Path, "--push", repo.Git("rev-parse", "HEAD").Trim())).Code);
+        Assert.Equal(2, (await Check(repo.Path, "--push", "no-such-commit")).Code);
+    }
+
+    [Fact]
+    public async Task A_project_without_any_commit_can_be_checked()
+    {
+        using var repo = new TestRepo();
+        repo.Git("config", "user.name", "Dev User");
+        repo.Git("config", "user.email", "dev@example.com");
+        repo.Write("bad.md", "token " + Fakes.GitHubToken + "\n");
+        Assert.Equal(1, (await Check(repo.Path)).Code);
+        repo.Git("add", "bad.md");
+        Assert.Equal(1, (await Check(repo.Path, "--staged")).Code);
     }
 
     [Fact]

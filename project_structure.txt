@@ -71,10 +71,19 @@ LAYOUT
   developer_tools\Sanitize_Check.cmd            runs "Compiled\ai-sanitize.exe check ." on the repository it sits in
                                          Both files are identical in every repository. They look for the .exe in <repo>\Compiled,
                                          ..\Sanitization\Compiled, then <drive>:\*\Sanitization\Compiled; exit 3 when it is missing.
-  developer_tools\Sync-AgentRules.ps1    copies docs\agents\AGENTS.shared.md (between the shared:start / shared:end marks of
+  developer_tools\Sync-Projects.ps1      copies docs\agents\AGENTS.shared.md (between the shared:start / shared:end marks of
                                          AGENTS.md / CLAUDE.md / GEMINI.md) and the two .cmd files into every repository next to this
                                          one, or directly on the drive, whose AGENTS.md has the marks. A repository's own tool with
                                          the same name is left alone (FreeVideoStudio keeps its own comment remover).
+                                         It also copies build\RepoBuild and build\Bootstrap.ps1 (THIS repository holds the master copy)
+                                         to every repository that has build\RepoBuild, and installs the git hooks. A file with
+                                         uncommitted changes (LEFT) or a repository's own hook (OWN HOOK) is never overwritten.
+                                         Run it again after cloning a repository: git does not carry hooks.
+  developer_tools\git-hooks\             pre-commit -> leak-check --staged; pre-push -> leak-check --push <commits>, then git-lfs.
+                                         leak-check runs "ai-sanitize.exe check"; a leak, an error or a missing .exe blocks.
+                                         "check --staged" reads only the index + the commit identity, "check --push <commits>"
+                                         only commits that no remote has (Scanner.Check.cs, CheckScope).
+                                         FreeEDR calls leak-check from its own .githooks; the Epic switcher has its own guard.
   docs\CHANGELOG.md                      "## Unreleased" -> "What's new for you" + "Technical" (release gate reads it)
   Compiled\                              sanitize.exe, ai-sanitize.exe, remove-comments.exe, libSkiaSharp.dll, libHarfBuzzSharp.dll, av_libglesv2.dll
 

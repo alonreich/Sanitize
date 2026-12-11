@@ -7,7 +7,7 @@
 - **Test:** `dotnet test tests\Sanitization.Tests`, then `.\dev_build.cmd` (it refreshes the two tools every other project uses).
 - **Private data:** `..\Projects_Sensitive_Data\Sanitization\`
 - Tests make fake secrets at run time (`Fakes`): never write one into the source.
-- The text below is shared. Edit `docs/agents/AGENTS.shared.md`, run `powershell -ExecutionPolicy Bypass -File developer_tools\Sync-AgentRules.ps1`, then commit in every project it updated.
+- The text below is shared. Edit `docs/agents/AGENTS.shared.md`, run `powershell -ExecutionPolicy Bypass -File developer_tools\Sync-Projects.ps1`, then commit in every project it updated. It also copies the git hooks and `build/RepoBuild`: edit those only here.
 
 <!-- shared:start (same text in every project; edit it only in Sanitization/docs/agents/AGENTS.shared.md) -->
 ## Every task, in this order

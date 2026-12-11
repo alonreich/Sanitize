@@ -571,11 +571,11 @@ public sealed partial class Scanner(RuleSet rules)
         }
     }
 
-    private async Task ScanCommitsAsync(CancellationToken ct, bool unpushedOnly = false)
+    private async Task ScanCommitsAsync(CancellationToken ct, string[]? only = null)
     {
         var local = new HashSet<string>(SplitLines(await Git.TryOutAsync(_p.Path, ct, "rev-list", "--exclude=refs/remotes/*", "--all")), StringComparer.Ordinal);
         var remote = new HashSet<string>(SplitLines(await Git.TryOutAsync(_p.Path, ct, "rev-list", "--remotes")), StringComparer.Ordinal);
-        string[] range = unpushedOnly ? ["HEAD", "--not", "--remotes"] : ["--all"];
+        var range = only ?? ["--all"];
         var log = await Git.TryOutAsync(_p.Path, ct, ["log", "--format=%H%x00%an%x00%ae%x00%cn%x00%ce%x00%B%x1e", .. range]);
         foreach (var rec in log.Split('\x1e'))
         {

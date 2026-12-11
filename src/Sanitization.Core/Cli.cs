@@ -13,6 +13,7 @@ public static class CliApp
 
         COMMANDS
           ai-sanitize check  [PROJECT]   before every commit: only what the next push would newly publish (default: current folder)
+          ai-sanitize check  PROJECT --staged | --push [COMMIT]...   used by the git hooks: only the next commit / only the pushed commits
           ai-sanitize scan   [FOLDER] [--project NAME]... [--low] [--json]
           ai-sanitize fix    [FOLDER] (--id ID... | --all) [--project NAME]... [--low] [--history] [--replace ID=VALUE]... [--json]
           ai-sanitize push   [FOLDER] --project NAME --yes [--no-lease]
@@ -49,6 +50,7 @@ public static class CliApp
         public Dictionary<string, string> Replace = new(StringComparer.OrdinalIgnoreCase);
         public List<string> Positional = [];
         public bool Low, Json, All, History, Yes, NoLease;
+        public CheckScope Scope;
         public string? Path, Value;
     }
 
@@ -99,6 +101,8 @@ public static class CliApp
                     if (eq <= 0) throw new ArgumentException("--replace expects ID=VALUE");
                     a.Replace[kv[..eq]] = kv[(eq + 1)..];
                     break;
+                case "--staged": a.Scope = CheckScope.Staged; break;
+                case "--push": a.Scope = CheckScope.Push; break;
                 case "--low": a.Low = true; break;
                 case "--json": a.Json = true; break;
                 case "--all": a.All = true; break;
@@ -163,7 +167,7 @@ public static class CliApp
         var before = s.Placeholders.Count;
         var project = new ProjectInfo { Name = Path.GetFileName(top), Path = top, IsGit = true };
         var sw = Stopwatch.StartNew();
-        var r = await Scanner.CheckAsync(project, await MachineIdentity.DetectAsync(ct), s.PrivateTerms, s.IgnoredFor(top), context, ct);
+        var r = await Scanner.CheckAsync(project, await MachineIdentity.DetectAsync(ct), s.PrivateTerms, s.IgnoredFor(top), context, ct, a.Scope, a.Positional.Skip(1).ToList());
         if (s.Placeholders.Count != before) SettingsStore.Save(s);
         o.WriteLine($"CHECK {Esc(project.Name)} | files={r.Files} | unpushed_commits={r.Commits} | leaks={r.Findings.Count} | already_public={r.AlreadyPublic}" +
                     $" | allowed={r.Allowed} | low={r.Low} | commits_as={Esc(r.Identity)} | seconds={sw.Elapsed.TotalSeconds:0.0}");
