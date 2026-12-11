@@ -12,6 +12,9 @@ WHAT IT IS
   Owner's conventions: dev.cmd + dev_build.cmd + build.cmd identical in every sibling repo; UI look = slate palette of
   C:\FreeVideoStudio; plain-English, "ADHD-clear" UI text.
 
+PRIVATE DATA
+  Never in this folder. If needed: ..\Projects_Sensitive_Data\Sanitization\ (its README.md says what each file is for).
+
 QUICK START FOR AN AGENT
   Build + test:        dev_build.cmd                      (tests, NativeAOT GUI + CLI into .\Compiled, privacy gate)
   Tests only:          dotnet test tests\Sanitization.Tests
@@ -72,7 +75,6 @@ LAYOUT
                                          AGENTS.md / CLAUDE.md / GEMINI.md) and the two .cmd files into every repository next to this
                                          one, or directly on the drive, whose AGENTS.md has the marks. A repository's own tool with
                                          the same name is left alone (FreeVideoStudio keeps its own comment remover).
-  developer_tools\CommentRemover\        the old comment remover (dotnet run, 4 parsers); no longer used, superseded by the above
   docs\CHANGELOG.md                      "## Unreleased" -> "What's new for you" + "Technical" (release gate reads it)
   Compiled\                              sanitize.exe, ai-sanitize.exe, remove-comments.exe, libSkiaSharp.dll, libHarfBuzzSharp.dll, av_libglesv2.dll
 

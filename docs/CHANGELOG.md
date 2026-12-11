@@ -21,7 +21,7 @@
   and `ScanObjectsAsync` split out of the full scan.
 - `PlaceholderMap`: per-kind capacity and next-free index; repairing 7,000 stored duplicates took 27 s.
 - `ValidateIp` drops octets with a leading zero and values inside SVG path data (`Patterns.SvgPathBefore`); `LocalPhone` ignores decimals.
-- New `src/Sanitization.Comments` (`remove-comments.exe`, NativeAOT); `developer_tools/CommentRemover` is no longer used.
+- New `src/Sanitization.Comments` (`remove-comments.exe`, NativeAOT); the old `developer_tools/CommentRemover` is gone.
 - New `AGENTS.md`, `docs/agents/AGENTS.shared.md` and `developer_tools/Sync-AgentRules.ps1`: one order of work for all repositories.
 - `MachineIdentity.ProjectParent` / `ParentWorthReporting` + `RuleSet.LocalFolderCategory` rule (Binary, replacement `..`,
   demoted to Low when history-only or in ignored / untracked files; not used for bin / obj).
