@@ -24,35 +24,50 @@ public sealed class PlaceholderMap
 {
     private readonly object _lock = new();
     private readonly Dictionary<string, string> store;
+    private readonly HashSet<string> _used;
+    private readonly Dictionary<string, int> _next = new(StringComparer.Ordinal);
 
     public PlaceholderMap(Dictionary<string, string> store)
     {
         this.store = store;
         RepairDuplicates(store);
+        _used = new HashSet<string>(store.Values, StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>Older versions could save two different real values with the same stand-in. Keep the first, give the others a fresh one,
-    /// because two values sharing one placeholder would merge them when fixed.</summary>
+    private static int Capacity(string kind) => kind switch { "ipv4" => 490, "lan-ip" => 245, "phone" => 1100, "mac" => 256, _ => int.MaxValue };
+
+    private static string NextFree(string kind, HashSet<string> used, Dictionary<string, int> next)
+    {
+        var i = next.GetValueOrDefault(kind);
+        var capacity = Capacity(kind);
+        while (i < capacity && used.Contains(kind + ":" + Candidate(kind, i))) i++;
+        next[kind] = i < capacity ? i + 1 : capacity;
+        var tagged = kind + ":" + Candidate(kind, i < capacity ? i : used.Count % capacity);
+        used.Add(tagged);
+        return tagged;
+    }
+
     internal static int RepairDuplicates(Dictionary<string, string> store)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var next = new Dictionary<string, int>(StringComparer.Ordinal);
         var dupes = new List<string>();
         foreach (var (key, value) in store.OrderBy(kv => kv.Key, StringComparer.Ordinal))
             if (!seen.Add(value)) dupes.Add(key);
+        var repaired = 0;
         foreach (var key in dupes)
         {
             var tagged = store[key];
             var colon = tagged.IndexOf(':');
             if (colon <= 0) { store.Remove(key); continue; }
             var kind = tagged[..colon];
-            var i = 0;
-            string candidate;
-            do candidate = kind + ":" + Candidate(kind, i++);
-            while (seen.Contains(candidate) && i < 100_000);
-            seen.Add(candidate);
+            if (next.GetValueOrDefault(kind) >= Capacity(kind)) continue;
+            var candidate = NextFree(kind, seen, next);
+            if (next[kind] >= Capacity(kind) && store.ContainsValue(candidate)) continue;
             store[key] = candidate;
+            repaired++;
         }
-        return dupes.Count;
+        return repaired;
     }
 
     public static string Normalize(string kind, string value) => kind switch
@@ -72,13 +87,7 @@ public sealed class PlaceholderMap
         lock (_lock)
         {
             if (store.TryGetValue(key, out var known)) return known;
-            var used = new HashSet<string>(store.Values, StringComparer.OrdinalIgnoreCase);
-            string candidate;
-            var i = 0;
-            do candidate = Candidate(kind, i++);
-            while (used.Contains(kind + ":" + candidate) && i < 100_000);
-            store[key] = kind + ":" + candidate;
-            return kind + ":" + candidate;
+            return store[key] = NextFree(kind, _used, _next);
         }
     }
 

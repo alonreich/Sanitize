@@ -17,11 +17,12 @@
   "build": [
     { "title": "NativeAOT sanitize.exe (GUI) {version}", "aot": true, "run": ["dotnet", "publish", "src/Sanitization.App/Sanitization.App.csproj", "-c", "Release", "-r", "win-x64", "-p:PublishAot=true", "-p:SelfContained=true", "-p:TreatWarningsAsErrors=true", "-p:NativeDebugSymbols=false", "-p:Version={version}", "-nodeReuse:false", "-p:UseSharedCompilation=false", "-o", "obj/publish/NativeAot", "-v", "m"] },
     { "title": "NativeAOT ai-sanitize.exe (CLI) {version}", "aot": true, "run": ["dotnet", "publish", "src/Sanitization.Cli/Sanitization.Cli.csproj", "-c", "Release", "-r", "win-x64", "-p:PublishAot=true", "-p:SelfContained=true", "-p:TreatWarningsAsErrors=true", "-p:NativeDebugSymbols=false", "-p:Version={version}", "-nodeReuse:false", "-p:UseSharedCompilation=false", "-o", "obj/publish/NativeAot", "-v", "m"] },
+    { "title": "NativeAOT remove-comments.exe (comment tool) {version}", "aot": true, "run": ["dotnet", "publish", "src/Sanitization.Comments/Sanitization.Comments.csproj", "-c", "Release", "-r", "win-x64", "-p:PublishAot=true", "-p:SelfContained=true", "-p:TreatWarningsAsErrors=true", "-p:NativeDebugSymbols=false", "-p:Version={version}", "-nodeReuse:false", "-p:UseSharedCompilation=false", "-o", "obj/publish/NativeAot", "-v", "m"] },
     { "copy": { "from": "obj/publish/NativeAot/*.exe", "to": "Compiled" } },
     { "copy": { "from": "obj/publish/NativeAot/*.dll", "to": "Compiled" } },
     { "when": "release", "zip": { "from": "Compiled", "to": "obj/Sanitization-v{version}-win-x64.zip" } }
   ],
-  "outputs": ["Compiled/sanitize.exe", "Compiled/ai-sanitize.exe", "Compiled/*.dll"],
+  "outputs": ["Compiled/sanitize.exe", "Compiled/ai-sanitize.exe", "Compiled/remove-comments.exe", "Compiled/*.dll"],
   "privacyScan": ["Compiled/*.exe"],
   "assets": ["obj/Sanitization-v{version}-win-x64.zip"],
   "release": { "publish": "local", "keep": 5 },

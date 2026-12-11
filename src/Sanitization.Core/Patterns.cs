@@ -55,6 +55,9 @@ internal static partial class Patterns
     [GeneratedRegex(@"(?<![\w.\\/-])((?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3})(?![\w\\/-]|\.\d)")]
     internal static partial Regex IPv4();
 
+    [GeneratedRegex(@"\bd\s*[=:]\s*\\?[""'`][Mm][MmLlHhVvCcSsQqTtAaZz\d\s.,+-]*$")]
+    internal static partial Regex SvgPathBefore();
+
     [GeneratedRegex(@"(?i)(?:\b[A-Za-z]:[\\/]+|(?<![A-Za-z0-9._-])[\\/]+)(?:Users|home)[\\/]+([A-Za-z0-9][A-Za-z0-9._ -]{1,30}?)(?=[\\/""'\s]|$)")]
     internal static partial Regex OtherProfilePath();
 
@@ -121,11 +124,9 @@ internal static partial class Patterns
     [GeneratedRegex(@"^(?:user\d*|username|<user(?:name)?>|\{user(?:name)?\}|jane doe|john doe)$", RegexOptions.IgnoreCase)]
     internal static partial Regex PlaceholderUser();
 
-    /// <summary>Committed logs, test results and build logs (machine paths, user names, PC names live here).</summary>
     [GeneratedRegex(@"(?i)(\.(log|trx|binlog|coverage|coveragexml)$|(^|/)TestResults/)")]
     internal static partial Regex LogOrTestResult();
 
-    /// <summary>Host names with at least three labels (sub.domain.tld), for spotting dumps of company infrastructure.</summary>
     [GeneratedRegex(@"(?<![A-Za-z0-9._@-])((?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.){2,}[A-Za-z]{2,24})(?![A-Za-z0-9-]|\.[A-Za-z0-9])")]
     internal static partial Regex MultiLabelHost();
 }
@@ -180,7 +181,6 @@ internal static class Heuristics
 
     internal static string AlnumOnly(string v) => string.Concat(v.Where(char.IsAsciiLetterOrDigit));
 
-    /// <summary>Documentation / reserved names (RFC 2606, RFC 6761) and the Microsoft sample companies, including every sub-domain.</summary>
     internal static bool IsSafeHost(string host)
     {
         var h = host.Trim().TrimEnd('.').ToLowerInvariant();
@@ -212,7 +212,6 @@ internal static class Heuristics
 
     internal static bool IsGenericUserName(string name) => GenericUserNames.Contains(name) || Patterns.PlaceholderUser().IsMatch(name);
 
-    /// <summary>True when <paramref name="index"/> sits inside a "...", '...' or `...` literal on its line (used to tell host names from code like obj.local).</summary>
     internal static bool InsideStringLiteral(string text, int index)
     {
         var start = text.LastIndexOf('\n', Math.Max(0, index - 1)) + 1;

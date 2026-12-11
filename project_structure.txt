@@ -6,6 +6,7 @@ WHAT IT IS
   history, so private repos can be made public. Two front-ends, one engine:
     Compiled\sanitize.exe      Avalonia 12 GUI (NativeAOT)        - for humans
     Compiled\ai-sanitize.exe   console CLI (NativeAOT)            - for scripts / AI agents (same findings, same ids)
+  Plus Compiled\remove-comments.exe (NativeAOT): lists and removes code comments in any repository.
   Stack: C# 14 / .NET 10 (net10.0-windows10.0.19041.0, for Windows OCR), Avalonia 12.1.1 (Fluent, compiled bindings),
   NativeAOT, xUnit. Windows only (DPAPI, WinRT OCR, win-x64).
   Owner's conventions: dev.cmd + dev_build.cmd + build.cmd identical in every sibling repo; UI look = slate palette of
@@ -17,6 +18,7 @@ QUICK START FOR AN AGENT
   See what a human sees, as text:
                        Compiled\ai-sanitize.exe scan "C:\Software_Development"          (or: dotnet run --project src\Sanitization.Cli -- scan <folder>)
                        Compiled\ai-sanitize.exe scan <folder> --json                    (machine-readable)
+  Before a commit:     ai-sanitize check [<project>]       about 1 s: only what the next push would newly publish (default: this folder)
   Fix:                 ai-sanitize fix <folder> --id <id>[,<id>] [--history] [--replace <id>=<value>]
                        ai-sanitize fix <folder> --project <name> --all [--low] [--history]
   Push:                ai-sanitize push <folder> --project <name> --yes [--no-lease]
@@ -36,6 +38,8 @@ CLI OUTPUT CONTRACT (format=1, stable; extend by adding fields, never rename)
             not-git|history-only|file | can_fix=yes|no|push | fix= or why_not= | replace= | needs=--history | context= | why="
   LOW       count of hidden "probably fine" items (show with --low)      CLEAN  project has nothing
   NOTE      remark (push needed, uncommitted changes, unreadable files)    RESULT fix/push outcome    END | exit=N
+  CHECK     check header: project, files, unpushed_commits, leaks, already_public, allowed, low, commits_as, seconds
+  LEAK      "  LEAK <SEVERITY> | <category> | value= | at=" (at most 40 lines); check exits 0 = safe, 1 = leaks, 2 = error
   Exit codes: scan 0 = no Critical/High/Medium, 1 = findings, 2 = error | fix 0 = all requested gone, 1 = some remain
   or blocked, 2 = error | push 0 = pushed and no stale remote branches, 1 = refused/failed.
   Ids: first 8 hex of SHA-256(projectPath.lower + "|" + Finding.Key). Stable across scans until the finding changes.
@@ -60,20 +64,17 @@ LAYOUT
                                                          RELEASE BLOCKED banner. Unfinished release = finished on next run.
                                          .\build.log is overwritten each run; first line = OK / WARN / FAIL.
   developer_tools\New-AppIcon.ps1        regenerates the shield icon
-  developer_tools\Find_and_Remove_Comments.cmd -> developer_tools\CommentRemover (net10 console, dotnet run, not shipped)
-                                         Lists every comment + extra blank line in git-listed code files, asks Y/N, removes them.
-                                         Per-language parsers: C# (Roslyn, both DEBUG and non-DEBUG, #region lines too), XAML/XML/
-                                         csproj/props/slnx/manifest (XmlReader), PowerShell (its own tokenizer; keeps "requires" and
-                                         signature blocks), Python (tokenize + ast; keeps shebang / coding line), cmd/bat (REM, ::,
-                                         & REM), JSON/JSONC, YAML (YamlDotNet), Inno, .sln, .editorconfig, ignore files. Docs
-                                         (.md/.txt/docs/) are never touched. Safety: per file it re-parses and REFUSES if the code
-                                         tokens / XML nodes / JSON / YAML / commands would change or a comment survives; any refusal
-                                         = nothing written. Writes are all-or-nothing (temp + File.Replace, rolled back on any
-                                         error, refuses if a file changed meanwhile). Removed text is archived word for word in
-                                         docs\CODE_NOTES_{Core|App|Cli|Tests|Tools}.md under its file + nearest code name.
-                                         Exit 0 done / nothing to do, 1 refused, 2 answered N. Ported from FreeVideoStudio's tool.
+  developer_tools\Find_and_Remove_Comments.cmd  runs Compiled\remove-comments.exe on the repository it sits in
+  developer_tools\Sanitize_Check.cmd            runs "Compiled\ai-sanitize.exe check ." on the repository it sits in
+                                         Both files are identical in every repository. They look for the .exe in <repo>\Compiled,
+                                         ..\Sanitization\Compiled, then <drive>:\*\Sanitization\Compiled; exit 3 when it is missing.
+  developer_tools\Sync-AgentRules.ps1    copies docs\agents\AGENTS.shared.md (between the shared:start / shared:end marks of
+                                         AGENTS.md / CLAUDE.md / GEMINI.md) and the two .cmd files into every repository next to this
+                                         one, or directly on the drive, whose AGENTS.md has the marks. A repository's own tool with
+                                         the same name is left alone (FreeVideoStudio keeps its own comment remover).
+  developer_tools\CommentRemover\        the old comment remover (dotnet run, 4 parsers); no longer used, superseded by the above
   docs\CHANGELOG.md                      "## Unreleased" -> "What's new for you" + "Technical" (release gate reads it)
-  Compiled\                              sanitize.exe, ai-sanitize.exe, libSkiaSharp.dll, libHarfBuzzSharp.dll, av_libglesv2.dll
+  Compiled\                              sanitize.exe, ai-sanitize.exe, remove-comments.exe, libSkiaSharp.dll, libHarfBuzzSharp.dll, av_libglesv2.dll
 
   src\Sanitization.Core   (net10.0-windows, IsAotCompatible; ALL logic lives here and is unit-tested)
     Models.cs            Severity (Critical<High<Medium<Low), FindingKind (TextValue | WholeFile | CommitIdentity | RemoteUrl),
@@ -95,6 +96,10 @@ LAYOUT
                          Replacer (longest-first, word-bounded literal replacement; Data() returns same array if unchanged).
     Git.cs               Proc / Git process wrappers (ArgumentList, no shell, GIT_TERMINAL_PROMPT=0),
                          CatBlobsAsync (one cat-file --batch stream), ByteReader.
+    Scanner.Check.cs     "check": changed / staged / untracked files against the merge-base with the upstream, unpushed commits and
+                         their blobs, remote URLs and the identity git would use next. Not reported: Low, values that are already
+                         public in the same file (Critical ones always are), the owner's name inside the repository's own GitHub
+                         links, lines of build\sanitize-allowlist.txt or developer_tools\Sanitize\allowlist.txt (AllowList).
     Scanner.cs           ProjectDiscovery (root = repo -> 1 project; else each sub-folder + nested repos in non-git folders
                          + "(loose files)"; GeneratedDirs skipped unless tracked). Scanner: working tree = git ls-files
                          tracked + untracked + ignored (--directory, generated dirs skipped) or a walk for non-git; history
@@ -167,11 +172,24 @@ LAYOUT
 
   src\Sanitization.Cli    (Exe, AssemblyName ai-sanitize -> ai-sanitize.exe, NativeAOT) Program.cs -> CliApp.RunAsync.
 
+  src\Sanitization.Comments (Exe, remove-comments.exe, NativeAOT, no packages, no switches)
+    App.cs               scope = uncommitted files, or the whole project when nothing is uncommitted; lists, asks y/n, writes
+                         atomically (temp + move; refuses a file that changed meanwhile). Redirected output lists at most 200 lines.
+                         End of input = list only. Exit 0 done / nothing to do, 1 a file was skipped or failed, 2 answered n.
+    Cleaner.cs           rewrite + proof: the file is lexed again and must hold the same code and no comment, else it is skipped.
+    Registry.cs          file extension -> language; generated / vendored / doc files skipped; comments that tools read stay
+                         (shebang, pragma-like directives, licences, rule tags in build\sentinels.txt, /// when the project
+                         generates a documentation file).
+    *Language.cs         CodeLanguage = one option-driven lexer (C family, JS / TS / JSX, Java, Kotlin, Swift, Go, Rust, Python, SQL,
+                         Lua, Haskell, ...); CSharp, PowerShell (its own parser through one pwsh process), Line (shell, batch, YAML,
+                         INI, Inno, ...) and Markup (XML, HTML, Vue, Razor, PHP, JSON) have their own.
+
   tests\Sanitization.Tests  xUnit, parallelization off (shared static settings dir). TestRepo builds temporary git repos;
                          Fakes builds secret-looking values at runtime (no literal secrets in source: the tool scans
                          itself). Covers rules, codec, scan of files/history/ignored/remote, fix + history rewrite +
                          identity + dropped files, dirty-repo block + undo, non-git fix, discovery, settings encryption,
                          one-shot report server, condense, CLI scan/fix/usage.
+                         CheckTests = "check"; CommentCleanerTests = the comment remover, one case per language trap.
 
 KEY BEHAVIOURS / DECISIONS (don't "fix" these by accident)
   - Fix all never includes Low ("Probably fine"). History rewrite always needs explicit consent (GUI dialog / --history).

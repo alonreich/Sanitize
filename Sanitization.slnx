@@ -3,6 +3,7 @@
     <Project Path="src/Sanitization.Core/Sanitization.Core.csproj" />
     <Project Path="src/Sanitization.App/Sanitization.App.csproj" />
     <Project Path="src/Sanitization.Cli/Sanitization.Cli.csproj" />
+    <Project Path="src/Sanitization.Comments/Sanitization.Comments.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Sanitization.Tests/Sanitization.Tests.csproj" />

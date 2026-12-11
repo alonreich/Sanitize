@@ -62,6 +62,7 @@ red **delete & recreate** guide when GitHub may still serve old commits.
 ### The CLI in 5 seconds (AI agents: start here)
 
 ```text
+ai-sanitize check                               # before a commit, in the project folder: ~1 s, only what the next push newly publishes
 ai-sanitize scan  "C:\Dev"                      # every finding, one line each, exit 1 if anything Critical/High/Medium
 ai-sanitize scan  "C:\Dev" --json               # same, as one JSON document
 ai-sanitize fix   "C:\Dev" --id 20eea68b        # fix one (ids come from scan)
@@ -100,7 +101,8 @@ Exit codes: `0` clean / done · `1` findings remain / refused · `2` error. Full
 `dev_build.cmd` (tests + NativeAOT → `Compiled\`) · `build.cmd --no-publish` (clean release build) ·
 `build.cmd` (official GitHub release). Needs .NET 10 SDK + Visual Studio C++ build tools.
 
-`developer_tools\Find_and_Remove_Comments.cmd` — previews every comment in the code, asks Y/N, removes them only if the
-code is provably unchanged, and archives the removed text in `docs\CODE_NOTES_*.md`.
+`developer_tools\Find_and_Remove_Comments.cmd` (`Compiled\remove-comments.exe`) — lists the comments in your uncommitted
+code files (all files when nothing is uncommitted), asks y/n, and removes them only where the code provably stays the same.
+Knows every common programming language. `developer_tools\Sanitize_Check.cmd` — the quick leak check before a commit.
 
 Engineers & AI agents: read **`project_structure.txt`** first.

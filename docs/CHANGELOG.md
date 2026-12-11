@@ -2,6 +2,12 @@
 
 ## Unreleased
 ### What's new for you
+- New quick check before you commit: `ai-sanitize check` takes about a second and tells you only what your next push would
+  newly make public, including the name and e-mail your next commit would carry.
+- New small program `remove-comments.exe`: lists the comments in your code, asks once, and removes them. It knows every common
+  programming language and never touches a file whose code would change.
+- Scans start up to 30 seconds sooner on PCs where many values were already replaced.
+- Fewer false alarms: decimal numbers are no longer phone numbers; icon drawings and times are no longer IP addresses.
 - Finds fixed folder paths of this PC (like `C:\Work\...`, the folder that holds your project) and suggests a
   relative path (`..\`) instead. Shared files: Medium; old commits and never-committed local files: Low.
 - Programs you build (e.g. `.\compiled\App.exe`, even git-ignored) are checked for the build folder hidden in their
@@ -11,6 +17,12 @@
 - Logs and test reports (TRX, `.log`) that name your PC, user or folders are one row per project instead of three
   rows per file, and the fix deletes them (they are rebuilt next run) instead of moving them to the vault.
 ### Technical
+- `Scanner.Check.cs` (`Scanner.CheckAsync`, `CheckResult`, `AllowList`), CLI command `check`; `Scanner.CreateAsync`, `ScanCommitsAsync(unpushedOnly)`
+  and `ScanObjectsAsync` split out of the full scan.
+- `PlaceholderMap`: per-kind capacity and next-free index; repairing 7,000 stored duplicates took 27 s.
+- `ValidateIp` drops octets with a leading zero and values inside SVG path data (`Patterns.SvgPathBefore`); `LocalPhone` ignores decimals.
+- New `src/Sanitization.Comments` (`remove-comments.exe`, NativeAOT); `developer_tools/CommentRemover` is no longer used.
+- New `AGENTS.md`, `docs/agents/AGENTS.shared.md` and `developer_tools/Sync-AgentRules.ps1`: one order of work for all repositories.
 - `MachineIdentity.ProjectParent` / `ParentWorthReporting` + `RuleSet.LocalFolderCategory` rule (Binary, replacement `..`,
   demoted to Low when history-only or in ignored / untracked files; not used for bin / obj).
 - `Scanner.Deep.cs`: `ScanShippedProgramsAsync` (PE RSDS `.pdb` path of untracked .exe / .dll outside bin / obj / dot folders;

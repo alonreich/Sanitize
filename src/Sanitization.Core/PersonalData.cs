@@ -24,7 +24,7 @@ internal static partial class PersonalData
     [GeneratedRegex(@"(?<![\w+])\+\d{1,3}(?=[\d ().-]*[ .()-])[ .-]?(?:\(\d{1,4}\)[ .-]?)?\d{1,4}(?:[ .-]?\d{2,4}){1,4}(?![\w])")]
     private static partial Regex IntlPhone();
 
-    [GeneratedRegex(@"(?<![\d-])05\d[ -]?\d{3}[ -]?\d{4}(?![\d-])|(?<![\w(])\(\d{3}\)[ ]?\d{3}-\d{4}(?![\d-])")]
+    [GeneratedRegex(@"(?<![\d-]|\d\.)05\d[ -]?\d{3}[ -]?\d{4}(?![\d-])|(?<![\w(])\(\d{3}\)[ ]?\d{3}-\d{4}(?![\d-])")]
     private static partial Regex LocalPhone();
 
     [GeneratedRegex(@"(?i)(?<![A-Za-z])(?:phone|tel|telephone|mobile|cell|cellphone|fax|whatsapp|טלפון|נייד|פלאפון)(?![A-Za-z])[""']?\s*[:=]?\s*[""']?(\+?\d[\d ()./-]{6,18}\d)")]

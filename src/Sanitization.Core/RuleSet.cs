@@ -18,15 +18,10 @@ public sealed class MachineIdentity
     public List<string> LanIps { get; init; } = [];
     public List<string> MacAddresses { get; init; } = [];
     public string MachineGuid { get; init; } = "";
-    /// <summary>Real full names of the owner (git user.name, Windows / Office registered owner).</summary>
     public List<string> FullNames { get; init; } = [];
-    /// <summary>Single-word user names / handles (GitHub owner, noreply handle, one-word git user.name).</summary>
     public List<string> Handles { get; init; } = [];
-    /// <summary>More of the owner's own e-mail addresses (OneDrive accounts, local git configs).</summary>
     public List<string> ExtraEmails { get; init; } = [];
-    /// <summary>Employer / organisation names (Windows registered organisation, Office company, OneDrive for Business folder).</summary>
     public List<string> Organisations { get; init; } = [];
-    /// <summary>The folder that holds the scanned project on this PC (e.g. C:\Work); empty when unknown or not worth reporting.</summary>
     public string ProjectParent { get; init; } = "";
 
     private static readonly HashSet<string> SystemRoots = new(StringComparer.OrdinalIgnoreCase)
@@ -34,8 +29,6 @@ public sealed class MachineIdentity
         "Windows", "Program Files", "Program Files (x86)", "ProgramData", "Users", "Documents and Settings", "Temp", "tmp",
     };
 
-    /// <summary>Parent folder of <paramref name="projectPath"/> when it says something about this PC's layout: not a drive root, not a
-    /// profile path (the user-name rule covers those), not a Windows system folder.</summary>
     public static string ParentWorthReporting(string? projectPath)
     {
         if (string.IsNullOrWhiteSpace(projectPath)) return "";
@@ -51,7 +44,6 @@ public sealed class MachineIdentity
         return parent.TrimEnd('\\');
     }
 
-    /// <summary>Same identity plus what one repo reveals: its local git name / e-mail and its GitHub owner.</summary>
     public MachineIdentity WithProject(string? gitName, string? gitEmail, string? gitHubOwner, string? projectPath = null)
     {
         var names = new List<string>(FullNames);
@@ -156,7 +148,6 @@ public sealed class MachineIdentity
     }
 }
 
-/// <summary>Turns raw identity strings (git names, e-mails, registry values) into clean name / handle / org lists.</summary>
 public static partial class IdentityText
 {
     [System.Text.RegularExpressions.GeneratedRegex(@"^(?:\d+\+)?([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}[A-Za-z0-9])?)@users\.noreply\.github\.com$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
@@ -212,7 +203,6 @@ public static partial class IdentityText
         if (word is not null && !word.Equals(v, StringComparison.OrdinalIgnoreCase)) orgs.Add(word);
     }
 
-    /// <summary>"C:\Users\me\OneDrive - Contoso Ltd" -> "Contoso Ltd".</summary>
     public static string OrgFromOneDriveFolder(string? folder)
     {
         var leaf = Path.GetFileName((folder ?? "").TrimEnd('\\', '/'));
@@ -220,7 +210,6 @@ public static partial class IdentityText
         return leaf.StartsWith("OneDrive", StringComparison.OrdinalIgnoreCase) && i > 0 ? leaf[(i + 3)..].Trim() : "";
     }
 
-    /// <summary>Ways a full name shows up inside handles / e-mail local parts: "jane.doe", "jane_doe", "janedoe", "jdoe".</summary>
     public static IEnumerable<string> NameVariants(string fullName)
     {
         var w = fullName.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -459,7 +448,8 @@ public sealed class RuleSet
     {
         var ip = m.Groups[1].Value;
         if (Heuristics.WellKnownPublicIps.Contains(ip) || (path.Length > 0 && Patterns.IpNoisePath().IsMatch(path))) return Verdict.Drop;
-        if (ip.Split('.').All(o => int.Parse(o) < 32)) return Verdict.Drop;
+        if (ip.Split('.').All(o => int.Parse(o) < 32) || ip.Split('.').Any(o => o.Length > 1 && o[0] == '0')) return Verdict.Drop;
+        if (Patterns.SvgPathBefore().IsMatch(text.AsSpan(Math.Max(0, m.Index - 4000), m.Index - Math.Max(0, m.Index - 4000)))) return Verdict.Drop;
         var start = Math.Max(0, m.Index - 25);
         if (Patterns.VersionPrefix().IsMatch(text.AsSpan(start, m.Index - start).ToString())) return Verdict.Drop;
         var wide = Math.Max(0, m.Index - 80);

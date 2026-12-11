@@ -12,6 +12,7 @@ public static class CliApp
         ai-sanitize.exe — headless Sanitization (same engine and settings as sanitize.exe)
 
         COMMANDS
+          ai-sanitize check  [PROJECT]   before every commit: only what the next push would newly publish (default: current folder)
           ai-sanitize scan   [FOLDER] [--project NAME]... [--low] [--json]
           ai-sanitize fix    [FOLDER] (--id ID... | --all) [--project NAME]... [--low] [--history] [--replace ID=VALUE]... [--json]
           ai-sanitize push   [FOLDER] --project NAME --yes [--no-lease]
@@ -27,7 +28,8 @@ public static class CliApp
         --history  allow rewriting git history (permanent, no backup). Without it only files are fixed.
         --json     machine output (one JSON document).
 
-        EXIT CODES  scan: 0 = nothing Critical/High/Medium, 1 = findings, 2 = error
+        EXIT CODES  check: 0 = safe to commit and push, 1 = leaks listed, 2 = error
+                    scan: 0 = nothing Critical/High/Medium, 1 = findings, 2 = error
                     fix: 0 = everything requested is gone, 1 = some remain / blocked, 2 = error
                     push: 0 = pushed, 1 = refused / failed, 2 = error
 
@@ -59,6 +61,7 @@ public static class CliApp
         {
             return a.Command switch
             {
+                "check" => await CheckAsync(a, o, ct),
                 "scan" => await ScanAsync(a, o, e, ct),
                 "fix" => await FixAsync(a, o, e, ct),
                 "push" => await PushAsync(a, o, e, ct),
@@ -110,7 +113,7 @@ public static class CliApp
                     break;
             }
         }
-        if (a.Command is "scan" or "fix" or "push" or "ignore" or "recreate-guide" && a.Positional.Count > 0) a.Folder = a.Positional[0];
+        if (a.Command is "check" or "scan" or "fix" or "push" or "ignore" or "recreate-guide" && a.Positional.Count > 0) a.Folder = a.Positional[0];
         return a;
     }
 
@@ -146,6 +149,42 @@ public static class CliApp
         return exit;
     }
 
+    private const int MaxCheckLines = 40;
+
+    private static async Task<int> CheckAsync(Args a, TextWriter o, CancellationToken ct)
+    {
+        var folder = Path.GetFullPath(a.Folder ?? Environment.CurrentDirectory);
+        if (!Directory.Exists(folder)) throw new ArgumentException($"folder not found: {folder}");
+        var top = (await Git.TryOutAsync(folder, ct, "rev-parse", "--show-toplevel")).Trim();
+        if (top.Length == 0) throw new ArgumentException($"not a git project: {folder}");
+        top = Path.GetFullPath(top);
+        var s = SettingsStore.Load();
+        var context = new ScanContext(s);
+        var before = s.Placeholders.Count;
+        var project = new ProjectInfo { Name = Path.GetFileName(top), Path = top, IsGit = true };
+        var sw = Stopwatch.StartNew();
+        var r = await Scanner.CheckAsync(project, await MachineIdentity.DetectAsync(ct), s.PrivateTerms, s.IgnoredFor(top), context, ct);
+        if (s.Placeholders.Count != before) SettingsStore.Save(s);
+        o.WriteLine($"CHECK {Esc(project.Name)} | files={r.Files} | unpushed_commits={r.Commits} | leaks={r.Findings.Count} | already_public={r.AlreadyPublic}" +
+                    $" | allowed={r.Allowed} | low={r.Low} | commits_as={Esc(r.Identity)} | seconds={sw.Elapsed.TotalSeconds:0.0}");
+        foreach (var f in r.Findings.Take(MaxCheckLines))
+        {
+            var at = f.Kind == FindingKind.CommitIdentity ? "commit author" : f.RelativePath.Length == 0 ? "commit message" : f.RelativePath;
+            if (f.Lines.Count > 0) at += ":" + string.Join(",", f.Lines.Order().Take(10));
+            if (f.CommitMessages.Count > 0) at += " (" + string.Join(",", f.CommitMessages.Order().Take(3)) + ")";
+            if (!f.InWorkingTree && f.RelativePath.Length > 0) at += " (staged or unpushed commit)";
+            var context1 = f.Snippet is { Length: > 0 } sn && sn != f.Value && sn != "commit message" ? $" | context={Esc(sn.Length > 120 ? sn[..120] + "..." : sn)}" : "";
+            o.WriteLine($"  LEAK {SevWord(f.Severity)} | {Esc(f.Category)} | value={Esc(f.Value.Length > 120 ? f.Value[..120] + "..." : f.Value)} | at={Esc(at)}{context1}");
+        }
+        if (r.Findings.Count > MaxCheckLines) o.WriteLine($"  ... {r.Findings.Count - MaxCheckLines} more not printed");
+        if (r.Findings.Any(f => f.Kind == FindingKind.CommitIdentity && f.CommitMessages.Contains(Scanner.NextCommit)))
+            o.WriteLine("  NOTE the next commit would publish your real identity | next=git config user.name \"Dev User\" && git config user.email dev@example.com");
+        var exit = r.Findings.Count > 0 ? 1 : 0;
+        if (exit == 1) o.WriteLine("  NOTE false alarm? add one line to build/sanitize-allowlist.txt: category=...;value=...;path=...");
+        o.WriteLine($"END | exit={exit} | {(exit == 0 ? "safe to commit and push" : "fix or allow every LEAK, then run check again")}");
+        return exit;
+    }
+
     public static string Esc(string? v) => (v ?? "").Replace("\n", "\\n").Replace("\r", "\\r").Replace("\t", "\\t").Replace("|", "\\|");
 
     private static string Version => Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "dev";
@@ -165,7 +204,7 @@ public static class CliApp
         return string.Join(",", w);
     }
 
-    private static string State(Finding f) => f.FileState switch
+    internal static string State(Finding f) => f.FileState switch
     {
         FileState.Tracked => "tracked", FileState.Untracked => "untracked-not-committed", FileState.Ignored => "gitignored-never-committed",
         FileState.NotGit => "not-git", _ => f.InWorkingTree ? "file" : "history-only",

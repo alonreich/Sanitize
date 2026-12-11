@@ -12,7 +12,6 @@ public static class ProjectDiscovery
         "bower_components", "TestResults", ".nuget", "dist", "out", "Compiled", ".pytest_cache", ".mypy_cache", "target",
     };
 
-    /// <summary>Sibling folder that holds each project's must-have private files (..\Projects_Sensitive_Data\&lt;project&gt;\).</summary>
     public const string VaultFolderName = "Projects_Sensitive_Data";
 
     public static List<ProjectInfo> Discover(string root)
@@ -85,19 +84,10 @@ public sealed partial class Scanner(RuleSet rules)
             project.Notes.Add("Your private vault: private files are expected here, so it is not scanned.");
             return new ProjectScanResult { Project = project, Findings = [], Duration = sw.Elapsed };
         }
-        context ??= ScanContext.Ephemeral();
         var ignored = ignoredValues.ToList();
-        var localEmail = project.IsGit ? (await Git.TryOutAsync(project.Path, ct, "config", "--local", "--get", "user.email")).Trim() : "";
-        var localName = project.IsGit ? (await Git.TryOutAsync(project.Path, ct, "config", "--local", "--get", "user.name")).Trim() : "";
-        var origin = project.IsGit ? (await Git.TryOutAsync(project.Path, ct, "remote", "get-url", "origin")).Trim() : "";
-        var owner = Patterns.GitHubRemote().Match(System.Text.RegularExpressions.Regex.Replace(origin, @"://[^/@\s]+@", "://"));
-        id = id.WithProject(localName, localEmail, owner.Success ? owner.Groups[1].Value : null, project.TopLevelOnly ? null : project.Path);
-        var rules = new RuleSet(id, terms, localEmail.Length > 0 ? [localEmail] : [], ignored, context.Orgs.All);
-        var scanner = new Scanner(rules) { _p = project, _ctx = context };
+        var scanner = await CreateAsync(project, id, terms, ignored, context ?? ScanContext.Ephemeral(), ct);
         await scanner.RunAsync(progress, ct);
         await scanner.PostPassAsync(ignored, ct);
-        // S1: a folder path that survives only in old commits is worth knowing about, but not worth a history rewrite by default.
-        // The same goes for never-committed local files (build.log always names the build folder): only shared files are Medium.
         foreach (var f in scanner._findings.Values.Where(f => f.Category == RuleSet.LocalFolderCategory
                      && (!f.InWorkingTree || f.FileState is FileState.Ignored or FileState.Untracked)))
             lock (f) f.Severity = Severity.Low;
@@ -106,13 +96,23 @@ public sealed partial class Scanner(RuleSet rules)
         return new ProjectScanResult { Project = project, Findings = FindingOrdering.Sort(list).ToList(), Duration = sw.Elapsed };
     }
 
+    private static async Task<Scanner> CreateAsync(ProjectInfo project, MachineIdentity id, IReadOnlyList<PrivateTerm> terms, List<string> ignored,
+        ScanContext context, CancellationToken ct)
+    {
+        var localEmail = project.IsGit ? (await Git.TryOutAsync(project.Path, ct, "config", "--local", "--get", "user.email")).Trim() : "";
+        var localName = project.IsGit ? (await Git.TryOutAsync(project.Path, ct, "config", "--local", "--get", "user.name")).Trim() : "";
+        var origin = project.IsGit ? (await Git.TryOutAsync(project.Path, ct, "remote", "get-url", "origin")).Trim() : "";
+        var owner = Patterns.GitHubRemote().Match(System.Text.RegularExpressions.Regex.Replace(origin, @"://[^/@\s]+@", "://"));
+        id = id.WithProject(localName, localEmail, owner.Success ? owner.Groups[1].Value : null, project.TopLevelOnly ? null : project.Path);
+        var rules = new RuleSet(id, terms, localEmail.Length > 0 ? [localEmail] : [], ignored, context.Orgs.All);
+        return new Scanner(rules) { _p = project, _ctx = context };
+    }
+
     public const string GeneratedLogsCategory = "Logs / test results contain your PC info";
     private const string GeneratedLogsWhy = "Logs and test reports written on this PC record your PC name, Windows user name or folder paths. " +
         "They are never committed, but anyone you share or zip the folder with sees them. They are rebuilt on the next run, so deleting them is safe; " +
         "better still, stop the tool that writes them from recording it (e.g. no TRX logger).";
 
-    /// <summary>S3: every finding in never-committed log / test-result files becomes ONE row per project (one value can otherwise show up
-    /// three times per file, e.g. "PC\user", "PC" and "user"), fixed by deleting the files instead of moving them to the vault.</summary>
     internal static List<Finding> FoldGeneratedLogs(ProjectInfo p, List<Finding> findings)
     {
         static bool IsGeneratedLog(Finding f) =>
@@ -209,8 +209,6 @@ public sealed partial class Scanner(RuleSet rules)
 
     public static readonly TimeSpan RemoteCheckTimeout = TimeSpan.FromSeconds(20);
 
-    /// <summary>Asks the remote (read-only "git ls-remote", never a fetch) which commits its branches and tags point at. Any tip
-    /// this PC doesn't have was never scanned, so the project must not be called clean.</summary>
     private async Task CheckRemoteAsync(CancellationToken ct)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -573,11 +571,12 @@ public sealed partial class Scanner(RuleSet rules)
         }
     }
 
-    private async Task ScanCommitsAsync(CancellationToken ct)
+    private async Task ScanCommitsAsync(CancellationToken ct, bool unpushedOnly = false)
     {
         var local = new HashSet<string>(SplitLines(await Git.TryOutAsync(_p.Path, ct, "rev-list", "--exclude=refs/remotes/*", "--all")), StringComparer.Ordinal);
         var remote = new HashSet<string>(SplitLines(await Git.TryOutAsync(_p.Path, ct, "rev-list", "--remotes")), StringComparer.Ordinal);
-        var log = await Git.TryOutAsync(_p.Path, ct, "log", "--all", "--format=%H%x00%an%x00%ae%x00%cn%x00%ce%x00%B%x1e");
+        string[] range = unpushedOnly ? ["HEAD", "--not", "--remotes"] : ["--all"];
+        var log = await Git.TryOutAsync(_p.Path, ct, ["log", "--format=%H%x00%an%x00%ae%x00%cn%x00%ce%x00%B%x1e", .. range]);
         foreach (var rec in log.Split('\x1e'))
         {
             var parts = rec.Trim('\n', '\r').Split('\0');
@@ -615,7 +614,14 @@ public sealed partial class Scanner(RuleSet rules)
 
     private async Task ScanHistoryAsync(IProgress<(string, int, int)>? progress, CancellationToken ct)
     {
-        var local = ParseObjects(await Git.TryOutAsync(_p.Path, ct, "rev-list", "--objects", "--exclude=refs/remotes/*", "--all"));        var remote = ParseObjects(await Git.TryOutAsync(_p.Path, ct, "rev-list", "--objects", "--remotes"));
+        var local = ParseObjects(await Git.TryOutAsync(_p.Path, ct, "rev-list", "--objects", "--exclude=refs/remotes/*", "--all"));
+        var remote = ParseObjects(await Git.TryOutAsync(_p.Path, ct, "rev-list", "--objects", "--remotes"));
+        await ScanObjectsAsync(local, remote, progress, ct);
+    }
+
+    private async Task ScanObjectsAsync(Dictionary<string, List<string>> local, Dictionary<string, List<string>> remote,
+        IProgress<(string, int, int)>? progress, CancellationToken ct)
+    {
         var all = new Dictionary<string, List<string>>(local, StringComparer.Ordinal);
         foreach (var (sha, paths) in remote)
             if (all.TryGetValue(sha, out var l)) l.AddRange(paths.Where(p => !l.Contains(p)));
