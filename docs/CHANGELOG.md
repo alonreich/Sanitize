@@ -2,6 +2,10 @@
 
 ## Unreleased
 ### What's new for you
+- Fewer false alarms in bundled scripts and source maps (library code no longer looks like servers, customer IDs or
+  name lists); they are offered for deletion instead of the vault. Saved logs in a `logs` folder and stale programs in
+  `artifacts` / `publish` / `dist` / `out` folders can now be deleted with one fix. Installers you build (`.msi`) are
+  unpacked and checked for your user name and build folders.
 - Every commit and push in your projects now gets the quick leak check first. A leak stops it, with the reason on screen.
 - New quick check before you commit: `ai-sanitize check` takes about a second and tells you only what your next push would
   newly make public, including the name and e-mail your next commit would carry.
@@ -18,6 +22,10 @@
 - Logs and test reports (TRX, `.log`) that name your PC, user or folders are one row per project instead of three
   rows per file, and the fix deletes them (they are rebuilt next run) instead of moving them to the vault.
 ### Technical
+- `Heuristics.IsGeneratedBundle` / `IsDeletableGenerated`, `Patterns.LogFolder` / `BuildOutputFolder` / `BundleFile`;
+  `Scanner.GeneratedBundleCategory` fold; `ShippedPdbCategory` gets DeleteFiles in build output folders; new
+  `MsiPackage` (msi.dll LibraryImport, `AllowUnsafeBlocks`) and `Scanner.ShippedInstallerCategory`; Fixer DeleteFiles guard
+  widened to those paths. Tests: `GeneratedOutputTests`.
 - `ai-sanitize check --staged` (index and commit identity) and `check --push <commits>` (commits no remote has), used by
   `developer_tools/git-hooks/{leak-check,pre-commit,pre-push}`; `pre-push` also runs `git lfs pre-push` where LFS is used.
 - `developer_tools/Sync-Projects.ps1` (was `Sync-AgentRules.ps1`) also installs these hooks and copies `build/RepoBuild`, whose

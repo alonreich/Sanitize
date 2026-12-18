@@ -127,6 +127,15 @@ internal static partial class Patterns
     [GeneratedRegex(@"(?i)(\.(log|trx|binlog|coverage|coveragexml)$|(^|/)TestResults/)")]
     internal static partial Regex LogOrTestResult();
 
+    [GeneratedRegex(@"(?i)(^|/)logs?/")]
+    internal static partial Regex LogFolder();
+
+    [GeneratedRegex(@"(?i)(^|/)(artifacts|publish|dist|out|output)/")]
+    internal static partial Regex BuildOutputFolder();
+
+    [GeneratedRegex(@"(?i)\.(m?js|cjs|css|map)$")]
+    internal static partial Regex BundleFile();
+
     [GeneratedRegex(@"(?<![A-Za-z0-9._@-])((?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.){2,}[A-Za-z]{2,24})(?![A-Za-z0-9-]|\.[A-Za-z0-9])")]
     internal static partial Regex MultiLabelHost();
 }
@@ -211,6 +220,24 @@ internal static class Heuristics
     internal static bool IsCodeFile(string path) => path.Length > 0 && CodeExtensions.Contains(Path.GetExtension(path));
 
     internal static bool IsGenericUserName(string name) => GenericUserNames.Contains(name) || Patterns.PlaceholderUser().IsMatch(name);
+
+    internal static bool IsGeneratedBundle(string path, string text)
+    {
+        if (path.Length == 0 || !Patterns.BundleFile().IsMatch(path)) return false;
+        if (path.EndsWith(".map", StringComparison.OrdinalIgnoreCase))
+            return text.Contains("\"mappings\"", StringComparison.Ordinal) && text.Contains("\"version\"", StringComparison.Ordinal);
+        if (text.AsSpan(Math.Max(0, text.Length - 400)).Contains("sourceMappingURL=", StringComparison.Ordinal)) return true;
+        var head = text.AsSpan(0, Math.Min(text.Length, 4000));
+        if (head.Contains("__defProp", StringComparison.Ordinal) || head.Contains("__webpack_require__", StringComparison.Ordinal)
+            || head.Contains("__commonJS", StringComparison.Ordinal)) return true;
+        if (text.Length < 20000) return false;
+        var lines = 1;
+        foreach (var c in text) if (c == '\n') lines++;
+        return text.Length / lines > 500;
+    }
+
+    internal static bool IsDeletableGenerated(string rel) =>
+        Patterns.LogOrTestResult().IsMatch(rel) || Patterns.LogFolder().IsMatch(rel) || Patterns.BuildOutputFolder().IsMatch(rel) || Patterns.BundleFile().IsMatch(rel);
 
     internal static bool InsideStringLiteral(string text, int index)
     {

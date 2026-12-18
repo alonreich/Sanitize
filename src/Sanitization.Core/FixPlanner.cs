@@ -26,8 +26,9 @@ public static class FixPlanner
                     if (p.IsGit) a = FixActions.PruneOldObjects;
                     break;
                 }
-                if (f.Category == Scanner.ShippedPdbCategory)
+                if (f.Category is Scanner.ShippedPdbCategory or Scanner.ShippedInstallerCategory)
                 {
+                    if (f.Files.Count > 0 && !f.InLocalHistory && !f.OnRemote) { a = FixActions.DeleteFiles; break; }
                     noFix = "Rebuild it without the folder path: NativeAOT / C++ add the linker option /PDBALTPATH:%_PDB% " +
                             "(.NET: <LinkerArg Include=\"/PDBALTPATH:%25_PDB%25\" />); managed .NET builds use <PathMap> or <DeterministicSourcePaths>.";
                     break;

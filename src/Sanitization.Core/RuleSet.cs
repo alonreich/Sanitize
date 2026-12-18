@@ -461,7 +461,7 @@ public sealed class RuleSet
 
     public List<Hit> ScanText(string text, string path)
     {
-        var lowContext = path.Length > 0 && (Patterns.TestPath().IsMatch(path) || Patterns.VendorPath().IsMatch(path));
+        var lowContext = path.Length > 0 && (Patterns.TestPath().IsMatch(path) || Patterns.VendorPath().IsMatch(path) || Heuristics.IsGeneratedBundle(path, text));
         var candidates = new List<(int Start, int End, Hit Hit)>();
         var idSpans = Patterns.IdLike().Matches(text).Select(x => (S: x.Index, E: x.Index + x.Length)).ToList();
         foreach (var rule in _rules)

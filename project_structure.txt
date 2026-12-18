@@ -146,12 +146,19 @@ LAYOUT
                          GitHub noreply handles, real or known names), infrastructure dumps (>= 10 private IPs or >= 8
                          lower-case hosts of one domain; in code only inside string literals), git bundles, .gz programs.
     Scanner.Deep.cs      S1 ScanShippedProgramsAsync: PE RSDS .pdb path of untracked .exe/.dll (not bin/obj/dot folders) under the
-                         project or its parent (Medium) or with identity (High); no auto-fix (rebuild with /PDBALTPATH:%_PDB%).
+                         project or its parent (Medium) or with identity (High); no auto-fix (rebuild with /PDBALTPATH:%_PDB%),
+                         except DeleteFiles when it sits in a Patterns.BuildOutputFolder (artifacts/publish/dist/out/output).
+                         Untracked .msi: ScanInstallerAsync -> MsiPackage.PartsAsync (msi.dll _Streams read-only, cabinets unpacked
+                         by System32\extrac32.exe into a temp folder that is deleted after) -> identity rules + RSDS paths of every
+                         file inside -> one "Installer you build contains your PC info" row (ShippedInstallerCategory).
                          S2 ScanOldObjectsAsync: git fsck --unreachable --no-reflogs blobs/commits/tags (reflog-held pre-rewrite
                          history) -> one "Old git data kept only on this PC" row, FixActions.PruneOldObjects (reflog expire --all
                          + gc --prune=now; needs --history, allowed with uncommitted changes). Values already reported elsewhere skipped.
-                         Scanner.FoldGeneratedLogs (S3): findings in never-committed .log/.trx/TestResults files -> one row per
-                         project, FixActions.DeleteFiles (Finding.Files). RuleSet.LocalFolderCategory: the project's parent folder
+                         Scanner.FoldGeneratedLogs (S3): findings in never-committed .log/.trx/TestResults files and in git-ignored
+                         logs/ folders -> one row per project, FixActions.DeleteFiles (Finding.Files). Ignored/untracked script
+                         bundles and source maps (Heuristics.IsGeneratedBundle: .map with "mappings", sourceMappingURL, esbuild /
+                         webpack header, minified) -> one "Generated script bundle" DeleteFiles row; in bundles generic rules are Low
+                         and the infrastructure-dump / name-list checks are skipped. RuleSet.LocalFolderCategory: the project's parent folder
                          (MachineIdentity.ProjectParent), replacement ".."; Low when history-only or in ignored/untracked files.
     HistoryRewriter.cs   refs that point at trees (tool snapshots) are rebuilt first in a private GIT_INDEX_FILE
                          (RewriteTreeRefsAsync), then git fast-export (refs except refs/remotes/* and refs/stash; signed tags/commits stripped) ->
@@ -221,8 +228,8 @@ KEY BEHAVIOURS / DECISIONS (don't "fix" these by accident)
     files are skipped. In code files, host names count only inside string literals.
   - Build folders are deleted only when named bin / obj / TestResults, inside the project and untracked;
     .git/lost-found only by its exact path.
-  - Generated log / test-result files are deleted (DeleteFiles) only when untracked, inside the project and named like
-    Patterns.LogOrTestResult. Old git data is pruned only with history consent; branches, tags and files stay as they are.
+  - Generated files are deleted (DeleteFiles) only when untracked, inside the project and matching
+    Heuristics.IsDeletableGenerated (log / test-result names, logs/ folder, build output folder, script bundle or map). Old git data is pruned only with history consent; branches, tags and files stay as they are.
   - Values are shown unmasked (owner's choice). Nothing sensitive is written to disk by the app except the encrypted
     settings; the report is never a file.
   - "OnRemote" comes from refs/remotes/* as of the last fetch; the app never fetches on its own before scanning.

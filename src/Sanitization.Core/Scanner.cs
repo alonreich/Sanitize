@@ -74,6 +74,7 @@ public sealed partial class Scanner(RuleSet rules)
     private ScanContext _ctx = null!;
     private readonly object _lock = new();
     private readonly ConcurrentBag<(string Rel, FileState State)> _textFiles = [];
+    private readonly ConcurrentDictionary<string, byte> _bundles = new(StringComparer.OrdinalIgnoreCase);
 
     public static async Task<ProjectScanResult> ScanAsync(ProjectInfo project, MachineIdentity id, IReadOnlyList<PrivateTerm> terms,
         IEnumerable<string> ignoredValues, IProgress<(string Phase, int Done, int Total)>? progress, CancellationToken ct, ScanContext? context = null)
@@ -91,7 +92,7 @@ public sealed partial class Scanner(RuleSet rules)
         foreach (var f in scanner._findings.Values.Where(f => f.Category == RuleSet.LocalFolderCategory
                      && (!f.InWorkingTree || f.FileState is FileState.Ignored or FileState.Untracked)))
             lock (f) f.Severity = Severity.Low;
-        var list = Condense(project, FoldGeneratedLogs(project, scanner._findings.Values.ToList()));
+        var list = Condense(project, FoldGeneratedLogs(project, scanner._findings.Values.ToList(), scanner._bundles.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase)));
         foreach (var f in list) FixPlanner.Plan(project, f);
         return new ProjectScanResult { Project = project, Findings = FindingOrdering.Sort(list).ToList(), Duration = sw.Elapsed };
     }
@@ -113,13 +114,25 @@ public sealed partial class Scanner(RuleSet rules)
         "They are never committed, but anyone you share or zip the folder with sees them. They are rebuilt on the next run, so deleting them is safe; " +
         "better still, stop the tool that writes them from recording it (e.g. no TRX logger).";
 
-    internal static List<Finding> FoldGeneratedLogs(ProjectInfo p, List<Finding> findings)
+    public const string GeneratedBundleCategory = "Generated script bundle contains your PC info";
+    private const string GeneratedBundleWhy = "A bundled or minified script, or its source map, written by a build. Its library code often looks like " +
+        "host names or IDs, so those matches count as probably fine. The next build writes it again, so delete it instead of moving it to the vault.";
+
+    internal static List<Finding> FoldGeneratedLogs(ProjectInfo p, List<Finding> findings, IReadOnlySet<string>? bundles = null)
     {
-        static bool IsGeneratedLog(Finding f) =>
+        static bool Generated(Finding f) =>
             f.Kind == FindingKind.TextValue && f.InWorkingTree && !f.InLocalHistory && !f.OnRemote && !f.InsideDocument
-            && f.FileState is FileState.Ignored or FileState.Untracked or FileState.NotGit
-            && f.RelativePath.Length > 0 && Patterns.LogOrTestResult().IsMatch(f.RelativePath);
-        var logs = findings.Where(IsGeneratedLog).ToList();
+            && f.FileState is FileState.Ignored or FileState.Untracked or FileState.NotGit && f.RelativePath.Length > 0;
+        findings = Fold(p, findings, f => Generated(f) && (Patterns.LogOrTestResult().IsMatch(f.RelativePath)
+            || f.FileState == FileState.Ignored && Patterns.LogFolder().IsMatch(f.RelativePath)), GeneratedLogsCategory, GeneratedLogsWhy);
+        if (bundles is { Count: > 0 })
+            findings = Fold(p, findings, f => Generated(f) && bundles.Contains(f.RelativePath), GeneratedBundleCategory, GeneratedBundleWhy);
+        return findings;
+    }
+
+    private static List<Finding> Fold(ProjectInfo p, List<Finding> findings, Func<Finding, bool> belongs, string category, string why)
+    {
+        var logs = findings.Where(belongs).ToList();
         if (logs.Count == 0) return findings;
         var files = logs.Select(f => f.RelativePath).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
         var folders = files.Select(r => r.Contains('/') ? r[..r.IndexOf('/')] : r).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -127,7 +140,7 @@ public sealed partial class Scanner(RuleSet rules)
         var kinds = logs.Select(f => Lower(f.Category)).Distinct().ToList();
         var row = new Finding
         {
-            ProjectPath = p.Path, Kind = FindingKind.WholeFile, Severity = logs.Min(f => f.Severity), Category = GeneratedLogsCategory, Why = GeneratedLogsWhy,
+            ProjectPath = p.Path, Kind = FindingKind.WholeFile, Severity = logs.Min(f => f.Severity), Category = category, Why = why,
             Value = string.Join(", ", folders.Take(4)) + (folders.Count > 4 ? ", …" : ""), RelativePath = folders[0], Inspectable = false,
             FileState = logs[0].FileState, InWorkingTree = true,
             Snippet = $"{files.Count} file(s) contain your {string.Join(", ", kinds)}: {string.Join(", ", values.Take(4))}{(values.Count > 4 ? ", …" : "")}",
@@ -366,9 +379,11 @@ public sealed partial class Scanner(RuleSet rules)
             return;
         }
         _textFiles.Add((rel, state));
-        if (state == FileState.Ignored && NameList.LongestList(text, ext) >= NameList.Threshold)
+        var bundle = Heuristics.IsGeneratedBundle(rel, text);
+        if (bundle && state is FileState.Ignored or FileState.Untracked) _bundles.TryAdd(rel, 0);
+        if (!bundle && state == FileState.Ignored && NameList.LongestList(text, ext) >= NameList.Threshold)
             AddWholeFile(rel, state, "Long list of names in a private file", Severity.Medium, NameList.Why, inTree: true);
-        CheckInfrastructureDump(text, rel, state, inTree: true, isLocal: false, isRemote: false);
+        if (!bundle) CheckInfrastructureDump(text, rel, state, inTree: true, isLocal: false, isRemote: false);
         foreach (var hit in rules.ScanText(text, rel))
         {
             var f = GetOrAddText(hit, rel);
@@ -674,7 +689,7 @@ public sealed partial class Scanner(RuleSet rules)
                 }
             }
             var (text, _) = TextCodec.Decode(data);
-            if (text is not null) CheckInfrastructureDump(text, preferred, FileState.None, inTree: false, isLocal, isRemote);
+            if (text is not null && !Heuristics.IsGeneratedBundle(preferred, text)) CheckInfrastructureDump(text, preferred, FileState.None, inTree: false, isLocal, isRemote);
             if (text is null)
             {
                 if (names.Any(OfficeText.IsOffice))

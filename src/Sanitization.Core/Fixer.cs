@@ -105,7 +105,7 @@ public static class Fixer
             {
                 var full = Path.GetFullPath(Full(p, rel));
                 var inside = full.StartsWith(Path.GetFullPath(p.Path).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
-                if (!inside || !Patterns.LogOrTestResult().IsMatch(rel.Replace('\\', '/'))) { outcome.Errors.Add($"{rel}: not a log / test-result file, left alone."); continue; }
+                if (!inside || !Heuristics.IsDeletableGenerated(rel.Replace('\\', '/'))) { outcome.Errors.Add($"{rel}: not a generated log, script bundle or build output file, left alone."); continue; }
                 if (p.IsGit && (await Git.TryOutAsync(p.Path, ct, "ls-files", "-c", "--", rel)).Trim().Length > 0) { outcome.Errors.Add($"{rel}: tracked by git, left alone."); continue; }
                 try
                 {

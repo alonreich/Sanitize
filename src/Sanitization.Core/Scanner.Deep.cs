@@ -6,6 +6,7 @@ namespace Sanitization.Core;
 public sealed partial class Scanner
 {
     public const string ShippedPdbCategory = "Program you build names a folder on this PC";
+    public const string ShippedInstallerCategory = "Installer you build contains your PC info";
     public const string OldObjectsCategory = "Old git data kept only on this PC";
 
     private const string ShippedPdbWhy = "The program's debug record (the .pdb path written by the linker) shows where it was built: your folder layout, " +
@@ -13,7 +14,10 @@ public sealed partial class Scanner
     private const string OldObjectsWhy = "Commits and files you rewrote or deleted are still inside .git, kept alive by git's reflog or left over as " +
         "unreachable objects. They never reach GitHub on a normal push, but anyone you share or zip the folder with gets them.";
 
-    private static readonly HashSet<string> ProgramExtensions = new(StringComparer.OrdinalIgnoreCase) { ".exe", ".dll" };
+    private const string ShippedInstallerWhy = "A program inside this installer, or the installer's own tables, records where it was built (your folder layout) " +
+        "or your user name. Everyone who downloads the installer can unpack it and read it.";
+
+    private static readonly HashSet<string> ProgramExtensions = new(StringComparer.OrdinalIgnoreCase) { ".exe", ".dll", ".msi" };
     private static readonly HashSet<string> ProgramWalkSkip = new(StringComparer.OrdinalIgnoreCase)
     {
         ".git", "node_modules", "packages", ".nuget", ".vs", ".idea", "bin", "obj", "TestResults", "__pycache__", ".venv", "venv",
@@ -79,25 +83,74 @@ public sealed partial class Scanner
         {
             ct.ThrowIfCancellationRequested();
             if (tracked.Contains(rel) || ++count > 300) continue;
+            var full = Path.Combine(_p.Path, rel.Replace('/', '\\'));
+            if (rel.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
+            {
+                await ScanInstallerAsync(rel, full, here, ct);
+                continue;
+            }
             byte[] data;
             try
             {
-                var full = Path.Combine(_p.Path, rel.Replace('/', '\\'));
                 if (new FileInfo(full).Length > MaxProgramBytes) continue;
                 data = await File.ReadAllBytesAsync(full, ct);
             }
             catch { continue; }
-            foreach (var pdb in PdbPaths(data))
+            if (BuiltHerePdb(data, here) is not { } found) continue;
+            var f = AddWholeFile(rel, _p.IsGit ? FileState.Ignored : FileState.NotGit, ShippedPdbCategory, found.Identity ? Severity.High : Severity.Medium,
+                ShippedPdbWhy, inTree: true, inspectable: false);
+            lock (f)
             {
-                var normal = pdb.Replace('/', '\\');
-                var identity = rules.ScanText(normal, "").Any(h => h.Severity <= Severity.High && h.Rule.Category != RuleSet.LocalFolderCategory);
-                var builtHere = here.Any(h => normal.StartsWith(h + "\\", StringComparison.OrdinalIgnoreCase));
-                if (!identity && !builtHere) continue;
-                var f = AddWholeFile(rel, _p.IsGit ? FileState.Ignored : FileState.NotGit, ShippedPdbCategory, identity ? Severity.High : Severity.Medium,
-                    ShippedPdbWhy, inTree: true, inspectable: false);
-                lock (f) f.Snippet ??= "debug record: " + pdb;
-                break;
+                f.Snippet ??= "debug record: " + found.Pdb;
+                if (_p.IsGit && Patterns.BuildOutputFolder().IsMatch(rel) && !f.Files.Contains(rel)) f.Files.Add(rel);
             }
+        }
+    }
+
+    private (string Pdb, bool Identity)? BuiltHerePdb(byte[] data, List<string> here)
+    {
+        foreach (var pdb in PdbPaths(data))
+        {
+            var normal = pdb.Replace('/', '\\');
+            var identity = rules.ScanText(normal, "").Any(h => h.Severity <= Severity.High && h.Rule.Category != RuleSet.LocalFolderCategory);
+            if (identity || here.Any(h => normal.StartsWith(h + "\\", StringComparison.OrdinalIgnoreCase))) return (pdb, identity);
+        }
+        return null;
+    }
+
+    private async Task ScanInstallerAsync(string rel, string full, List<string> here, CancellationToken ct)
+    {
+        List<(string Name, byte[] Data)> parts;
+        try
+        {
+            if (new FileInfo(full).Length > MaxProgramBytes) return;
+            parts = await MsiPackage.PartsAsync(full, ct);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception e) { lock (_lock) _p.Notes.Add($"Can't unpack {rel}: {e.Message}"); return; }
+        var kinds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string? where = null;
+        var identity = false;
+        foreach (var (name, data) in parts)
+        {
+            foreach (var r in rules.ScanBinary(data).Where(r => r.Category != RuleSet.LocalFolderCategory))
+            {
+                kinds.Add(Lower(r.Category));
+                where ??= name;
+            }
+            if (BuiltHerePdb(data, here) is { } found)
+            {
+                identity |= found.Identity;
+                where ??= name + " debug record: " + found.Pdb;
+            }
+        }
+        if (where is null) return;
+        var f = AddWholeFile(rel, _p.IsGit ? FileState.Ignored : FileState.NotGit, ShippedInstallerCategory, identity || kinds.Count > 0 ? Severity.High : Severity.Medium,
+            ShippedInstallerWhy, inTree: true, inspectable: false);
+        lock (f)
+        {
+            f.Snippet ??= (kinds.Count > 0 ? "has your " + string.Join(", ", kinds) + "; " : "") + "first seen in " + where;
+            if (_p.IsGit && Patterns.BuildOutputFolder().IsMatch(rel) && !f.Files.Contains(rel)) f.Files.Add(rel);
         }
     }
 
