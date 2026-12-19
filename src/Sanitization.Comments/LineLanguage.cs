@@ -13,6 +13,7 @@ public sealed record LineRules
     public (string Open, string Close)[] CommentBlocks { get; init; } = [];
     public string? StopAt { get; init; }
     public Func<string, int, bool>? Functional { get; init; }
+    public Tidy Tidy { get; init; } = Tidy.Full;
 }
 
 public sealed partial class LineLanguage(LineRules r) : Language
@@ -20,9 +21,16 @@ public sealed partial class LineLanguage(LineRules r) : Language
     [GeneratedRegex(@"(?<!<)<<(?!<)([-~]?)\s*\\?([""'`]?)([A-Za-z_]\w*)\2")]
     private static partial Regex Heredoc();
 
-    public override List<Span> Find(string text)
+    public override Tidy Tidy => r.Tidy;
+
+    public override List<Span> Find(string text) => Scan(text).Found;
+
+    public override List<Span> Literals(string text) => Scan(text).Literals;
+
+    private (List<Span> Found, List<Span> Literals) Scan(string text)
     {
         var found = new List<Span>();
+        var literals = new List<Span>();
         var waiting = new Queue<(string Word, bool Indented)>();
         string? region = null;
         var block = (Start: -1, Close: "");
@@ -35,14 +43,18 @@ public sealed partial class LineLanguage(LineRules r) : Language
             number++;
             var line = text[start..end];
             var body = line.TrimStart();
+            var whole = new Span(start, Math.Min(end + 1, text.Length));
+            if (quote != '\0') literals.Add(whole);
             if (waiting.Count > 0)
             {
+                literals.Add(whole);
                 var (word, indented) = waiting.Peek();
                 if ((indented ? body : line).TrimEnd() == word) waiting.Dequeue();
                 continue;
             }
             if (region is not null)
             {
+                literals.Add(whole);
                 if (body.StartsWith(region, StringComparison.Ordinal)) region = null;
                 continue;
             }
@@ -51,13 +63,13 @@ public sealed partial class LineLanguage(LineRules r) : Language
                 if (line.StartsWith(block.Close, StringComparison.Ordinal)) { found.Add(new Span(block.Start, end)); block.Start = -1; }
                 continue;
             }
-            if (r.StopAt is not null && line.TrimEnd() == r.StopAt) break;
+            if (r.StopAt is not null && line.TrimEnd() == r.StopAt) { literals.Add(new Span(start, text.Length)); break; }
             if (quote == '\0')
             {
                 var after = continued;
                 continued = line.EndsWith('\\');
                 if (r.CommentBlocks.FirstOrDefault(b => line.StartsWith(b.Open, StringComparison.Ordinal)) is { Open: not null } cb) { block = (start, cb.Close); continue; }
-                if (r.Regions.FirstOrDefault(b => body.StartsWith(b.Open, StringComparison.Ordinal)) is { Open: not null } rg) { region = rg.Close; continue; }
+                if (r.Regions.FirstOrDefault(b => body.StartsWith(b.Open, StringComparison.Ordinal)) is { Open: not null } rg) { region = rg.Close; literals.Add(whole); continue; }
                 var first = start + line.Length - body.Length;
                 var isComment = body.Length > 0 && (r.Indented || first == start) && r.Marks.Any(m => body.StartsWith(m, StringComparison.OrdinalIgnoreCase));
                 if (isComment)
@@ -69,17 +81,18 @@ public sealed partial class LineLanguage(LineRules r) : Language
                 }
             }
             if (!r.ShellQuotes && !r.Heredocs) continue;
-            var code = Scan(line, start, ref quote, ref quoteAt);
+            var code = ScanLine(line, start, ref quote, ref quoteAt);
+            if (quote != '\0') literals.Add(whole);
             if (r.Heredocs && quote == '\0')
                 foreach (Match m in Heredoc().Matches(code)) waiting.Enqueue((m.Groups[3].Value, m.Groups[1].Length > 0));
         }
         if (waiting.Count > 0) throw new LexException($"here-document {waiting.Peek().Word} never ends (or this syntax is not understood)");
         if (block.Start >= 0) throw Unterminated(text, block.Start, "comment block");
         if (quote != '\0') throw Unterminated(text, quoteAt, "string");
-        return found;
+        return (found, literals);
     }
 
-    private string Scan(string line, int offset, ref char quote, ref int quoteAt)
+    private string ScanLine(string line, int offset, ref char quote, ref int quoteAt)
     {
         if (!r.ShellQuotes) return line;
         for (var i = 0; i < line.Length; i++)
@@ -105,6 +118,8 @@ public sealed partial class BatchLanguage : Language
 
     [GeneratedRegex(@"\G[ \t]*(?:rem(?:[\s.:,;=]|$)|::)", RegexOptions.IgnoreCase)]
     private static partial Regex Inline();
+
+    public override Tidy Tidy => Tidy.BlankOnly;
 
     public override List<Span> Find(string text)
     {
@@ -151,9 +166,14 @@ public sealed partial class BatchLanguage : Language
 
 public sealed class YamlLanguage : Language
 {
-    public override List<Span> Find(string text)
+    public override List<Span> Find(string text) => Scan(text).Found;
+
+    public override List<Span> Literals(string text) => Scan(text).Literals;
+
+    private static (List<Span> Found, List<Span> Literals) Scan(string text)
     {
         var found = new List<Span>();
+        var literals = new List<Span>();
         var blockIndent = -1;
         var quote = '\0';
         var quoteAt = 0;
@@ -161,9 +181,11 @@ public sealed class YamlLanguage : Language
         {
             var line = text[start..end];
             var indent = line.Length - line.TrimStart(' ').Length;
+            var whole = new Span(start, Math.Min(end + 1, text.Length));
+            if (quote != '\0') literals.Add(whole);
             if (blockIndent >= 0)
             {
-                if (line.Trim().Length == 0 || indent > blockIndent) continue;
+                if (line.Trim().Length == 0 || indent > blockIndent) { literals.Add(whole); continue; }
                 blockIndent = -1;
             }
             var comment = -1;
@@ -178,10 +200,11 @@ public sealed class YamlLanguage : Language
                 if (c is not (' ' or '\t')) lastCode = i;
             }
             if (comment >= 0) found.Add(new Span(start + comment, end));
+            if (quote != '\0') literals.Add(whole);
             if (quote == '\0' && lastCode >= 0 && IsBlockHeader(line[..(lastCode + 1)])) blockIndent = KeyIndent(line);
         }
         if (quote != '\0') throw Unterminated(text, quoteAt, "quoted value");
-        return found;
+        return (found, literals);
     }
 
     private static bool StartsValue(string line, int i)
@@ -228,6 +251,8 @@ public sealed class YamlLanguage : Language
 public sealed class InnoLanguage : Language
 {
     private static readonly CodeLanguage Pascal = new(Registry.PascalSyntax);
+
+    public override Tidy Tidy => Tidy.BlankOnly;
 
     public override List<Span> Find(string text)
     {

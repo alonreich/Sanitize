@@ -12,5 +12,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Sanitization.Core\Sanitization.Core.csproj" />
     <ProjectReference Include="..\..\src\Sanitization.Comments\Sanitization.Comments.csproj" />
+    <ProjectReference Include="..\..\src\Sanitization.TestGate\Sanitization.TestGate.csproj" />
   </ItemGroup>
 </Project>

@@ -32,8 +32,8 @@ public static partial class Registry
     private static readonly Language Xml = new XmlLanguage();
     private static readonly Language Html = new HtmlLanguage();
     private static readonly Language Json = new JsonLanguage();
-    private static readonly Language HashLines = new LineLanguage(new LineRules());
-    private static readonly Language IniLines = new LineLanguage(new LineRules { Marks = [";", "#"] });
+    private static readonly Language HashLines = new LineLanguage(new LineRules { Tidy = Tidy.BlankOnly });
+    private static readonly Language IniLines = new LineLanguage(new LineRules { Marks = [";", "#"], Tidy = Tidy.BlankOnly });
     private static readonly Language Shell = new LineLanguage(new LineRules { ShellQuotes = true, Heredocs = true });
 
     private static readonly Dictionary<string, Language> ByExtension = Build(
@@ -58,7 +58,7 @@ public static partial class Registry
         ("v sv svh", new CodeLanguage(new Syntax { Line = ["//"], Block = Star, Escaped = "\"", Tick = true })),
         ("bicep", new CodeLanguage(CLike with { Escaped = "'", Triple = "'", TripleNoEscape = true, Hole = ["${"], HoleIn = "'" })),
         ("pas dpr dpk lpr", new CodeLanguage(PascalSyntax)),
-        ("py pyw pyi gyp bzl star", new CodeLanguage(Hash with { Triple = "\"'", PythonHoles = true, Functional = PythonDirective })),
+        ("py pyw pyi gyp bzl star", new CodeLanguage(Hash with { Triple = "\"'", PythonHoles = true, Functional = PythonDirective, TopLevelBlank = 2 })),
         ("r", new CodeLanguage(new Syntax { Line = ["#"], EscapedMultiLine = "\"'`" })),
         ("jl", new CodeLanguage(new Syntax { Line = ["#"], Block = [("#=", "=#")], Nested = true, EscapedMultiLine = "\"", Tick = true, Triple = "\"" })),
         ("nim", new CodeLanguage(new Syntax { Line = ["#"], Block = [("#[", "]#")], Nested = true, Escaped = "\"", Tick = true, Triple = "\"", TripleNoEscape = true, LineOk = (t, i) => !Language.At(t, i, "##") })),
@@ -98,13 +98,13 @@ public static partial class Registry
         ("rb rake gemspec ru", new LineLanguage(new LineRules { ShellQuotes = true, Heredocs = true, CommentBlocks = [("=begin", "=end")], StopAt = "__END__" })),
         ("pl pm t", new LineLanguage(new LineRules { ShellQuotes = true, Heredocs = true, Regions = [("=", "=cut")], StopAt = "__END__" })),
         ("ex exs", new LineLanguage(new LineRules { Regions = [("@moduledoc \"\"\"", "\"\"\""), ("@doc \"\"\"", "\"\"\"")] })),
-        ("mk mak", new LineLanguage(new LineRules { Indented = false, NotAfterContinuation = true, Regions = [("define ", "endef")] })),
+        ("mk mak", new LineLanguage(new LineRules { Indented = false, NotAfterContinuation = true, Regions = [("define ", "endef")], Tidy = Tidy.BlankOnly })),
         ("erl hrl tex sty cls matlab", new LineLanguage(new LineRules { Marks = ["%"], Regions = [("\\begin{verbatim}", "\\end{verbatim}"), ("\\begin{lstlisting}", "\\end{lstlisting}")] })),
         ("vim", new LineLanguage(new LineRules { Marks = ["\""] })),
         ("ini inf cfg reg nsi nsh", IniLines),
-        ("properties", new LineLanguage(new LineRules { Marks = ["#", "!"], NotAfterContinuation = true })),
+        ("properties", new LineLanguage(new LineRules { Marks = ["#", "!"], NotAfterContinuation = true, Tidy = Tidy.BlankOnly })),
         ("conf env service timer socket desktop cmake awk tcl coffee editorconfig", HashLines),
-        ("sln", new LineLanguage(new LineRules { Functional = (line, n) => n <= 3 })));
+        ("sln", new LineLanguage(new LineRules { Functional = (line, n) => n <= 3, Tidy = Tidy.None })));
 
     private static Dictionary<string, Language> Build(params (string Extensions, Language Language)[] rows)
     {
@@ -126,7 +126,7 @@ public static partial class Registry
     {
         var name = path[(path.LastIndexOf('/') + 1)..].ToLowerInvariant();
         if (name is ".gitignore" or ".gitattributes" or ".dockerignore" or ".npmignore" or ".agignore" or ".geminiignore" or ".cursorignore" or ".clineignore" or ".codexignore")
-            return new LineLanguage(new LineRules { Indented = false });
+            return new LineLanguage(new LineRules { Indented = false, Tidy = Tidy.BlankOnly });
         if (name is ".editorconfig" or ".npmrc" or ".gitconfig" or ".gitmodules") return IniLines;
         if (name is "makefile" or "gnumakefile") return ByExtension[".mk"];
         if (name is "cmakelists.txt" || name.StartsWith(".env", StringComparison.Ordinal)) return HashLines;

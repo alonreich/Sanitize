@@ -8,6 +8,9 @@ public sealed class XmlLanguage : Language
 {
     public override bool JoinWithSpace => false;
 
+    public override List<Span> Literals(string t) =>
+        t.Contains("xml:space=\"preserve\"", StringComparison.Ordinal) ? [new Span(0, t.Length)] : MarkupText.Literals(t, null);
+
     public override List<Span> Find(string t)
     {
         var found = new List<Span>();
@@ -59,6 +62,38 @@ public sealed class XmlLanguage : Language
     }
 }
 
+internal static class MarkupText
+{
+    public static List<Span> Literals(string t, Func<string, int, int, List<Span>, int>? raw)
+    {
+        var found = new List<Span>();
+        void Add(int a, int b) { if (b > a && Language.Spans(t, new Span(a, b))) found.Add(new Span(a, b)); }
+        var text = 0;
+        for (var i = 0; i < t.Length;)
+        {
+            if (t[i] != '<') { i++; continue; }
+            if (t[text..i].Trim().Length > 0) Add(text, i);
+            int end;
+            if (Language.At(t, i, "<!--")) end = Math.Max(t.IndexOf("-->", i + 4, StringComparison.Ordinal) + 3, i + 4);
+            else if (Language.At(t, i, "<![CDATA[")) { end = Math.Max(t.IndexOf("]]>", i + 9, StringComparison.Ordinal) + 3, i + 9); Add(i, end); }
+            else if (Language.At(t, i, "<?")) { end = Math.Max(t.IndexOf("?>", i + 2, StringComparison.Ordinal) + 2, i + 2); Add(i, end); }
+            else if (i + 1 < t.Length && (char.IsAsciiLetter(t[i + 1]) || t[i + 1] is '/' or '!'))
+            {
+                end = MarkupTag.End(t, i);
+                for (int q = i, quote = -1; q < end; q++)
+                    if (quote < 0 && t[q] is '"' or '\'') quote = q;
+                    else if (quote >= 0 && t[q] == t[quote]) { Add(quote, q + 1); quote = -1; }
+                if (raw?.Invoke(t, i, end, found) is int close and >= 0) end = close;
+            }
+            else { i++; continue; }
+            i = Math.Min(end, t.Length);
+            text = i;
+        }
+        if (t[text..].Trim().Length > 0) Add(text, t.Length);
+        return found;
+    }
+}
+
 internal static class MarkupTag
 {
     public static int End(string t, int i)
@@ -84,6 +119,19 @@ public sealed partial class HtmlLanguage(bool razor = false) : Language
 
     [GeneratedRegex(@"\b(?:type|lang)\s*=\s*[""']?([\w/+.-]+)", RegexOptions.IgnoreCase)]
     private static partial Regex TypeAttribute();
+
+    public override List<Span> Literals(string t) => MarkupText.Literals(t, (text, i, body, found) =>
+    {
+        var raw = RawTag().Match(text, i);
+        if (!raw.Success || text[body - 2] == '/') return -1;
+        var name = raw.Groups[1].Value.ToLowerInvariant();
+        var close = text.IndexOf("</" + name, body, StringComparison.OrdinalIgnoreCase);
+        if (close < 0) return -1;
+        if (Inner(name, TypeAttribute().Match(text[i..body]).Groups[1].Value) is { } language)
+            found.AddRange(language.Literals(text[body..close]).Select(s => new Span(s.Start + body, s.End + body)));
+        else if (Spans(text, new Span(body, close))) found.Add(new Span(body, close));
+        return close;
+    });
 
     public override List<Span> Find(string t)
     {
@@ -123,6 +171,8 @@ public sealed partial class HtmlLanguage(bool razor = false) : Language
 
 public sealed class PhpLanguage : Language
 {
+    public override Tidy Tidy => Tidy.None;
+
     public override List<Span> Find(string t)
     {
         var found = new List<Span>();

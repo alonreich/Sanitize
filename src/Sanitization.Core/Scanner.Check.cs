@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace Sanitization.Core;
 
-public enum CheckScope { Everything, Staged, Push }
+public enum CheckScope { Everything, Staged, Push, Since }
 
 public sealed class CheckResult
 {
@@ -34,7 +34,13 @@ public sealed partial class Scanner
         var branch = (await Git.TryOutAsync(_p.Path, ct, "branch", "--show-current")).Trim();
         var origin = (await Git.TryOutAsync(_p.Path, ct, "remote", "get-url", "origin")).Trim();
         var published = EmptyTree;
-        foreach (var candidate in (string[])["@{upstream}", "refs/remotes/origin/" + branch, "refs/remotes/origin/HEAD"])
+        if (scope == CheckScope.Since)
+        {
+            var since = (await Git.TryOutAsync(_p.Path, ct, "rev-parse", "--verify", "-q", revisions[0] + "^{commit}")).Trim();
+            published = since.Length > 0 ? since : EmptyTree;
+            revisions = since.Length > 0 ? ["HEAD", "--not", since] : ["HEAD"];
+        }
+        else foreach (var candidate in (string[])["@{upstream}", "refs/remotes/origin/" + branch, "refs/remotes/origin/HEAD"])
         {
             var mergeBase = (await Git.TryOutAsync(_p.Path, ct, "merge-base", "HEAD", candidate)).Trim();
             if (mergeBase.Length == 0) continue;
@@ -43,6 +49,12 @@ public sealed partial class Scanner
         }
 
         var files = new List<(string Rel, FileState State)>();
+        if (scope == CheckScope.Since)
+        {
+            foreach (var rel in Git.SplitZ(await Git.TryOutAsync(_p.Path, ct, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", published, "HEAD")))
+                files.Add((rel, FileState.Tracked));
+            Parallel.ForEach(files, new ParallelOptions { CancellationToken = ct }, f => ScanWorkingFile(f.Rel, f.State));
+        }
         if (scope == CheckScope.Everything)
         {
             foreach (var rel in Git.SplitZ(await Git.TryOutAsync(_p.Path, ct, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", published)))
@@ -52,14 +64,14 @@ public sealed partial class Scanner
             Parallel.ForEach(files, new ParallelOptions { CancellationToken = ct }, f => ScanWorkingFile(f.Rel, f.State));
             await ScanImagesAsync(files, null, ct);
         }
-        var staged = scope == CheckScope.Push ? 0 : await ScanStagedAsync(scope == CheckScope.Staged, ct);
+        var staged = scope is CheckScope.Push or CheckScope.Since ? 0 : await ScanStagedAsync(scope == CheckScope.Staged, ct);
         await ScanRemotesAsync(ct);
 
         var commits = 0;
         var noCommitYet = (await Git.TryOutAsync(_p.Path, ct, "rev-parse", "--verify", "-q", "HEAD")).Trim().Length == 0;
         if (scope != CheckScope.Staged && !(noCommitYet && revisions is ["HEAD"]))
         {
-            string[] range = [.. revisions, "--not", "--remotes"];
+            string[] range = scope == CheckScope.Since ? [.. revisions] : [.. revisions, "--not", "--remotes"];
             commits = SplitLines(await Git.OutAsync(_p.Path, ct, ["rev-list", .. range])).Count();
             if (commits > 0)
             {
@@ -68,7 +80,7 @@ public sealed partial class Scanner
             }
         }
         var identity = NextIdentity().Match(await Git.TryOutAsync(_p.Path, ct, "var", "GIT_AUTHOR_IDENT"));
-        if (identity.Success && scope != CheckScope.Push) AddIdentity(identity.Groups[1].Value, identity.Groups[2].Value, NextCommit, isLocal: true, isRemote: false);
+        if (identity.Success && scope is not (CheckScope.Push or CheckScope.Since)) AddIdentity(identity.Groups[1].Value, identity.Groups[2].Value, NextCommit, isLocal: true, isRemote: false);
 
         var owner = Patterns.GitHubRemote().Match(origin) is { Success: true } m ? m.Groups[1].Value : null;
         var allow = await AllowList.LoadAsync(_p.Path, ct);

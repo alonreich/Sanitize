@@ -2,6 +2,13 @@
 
 ## Unreleased
 ### What's new for you
+- The comment cleaner now also tidies spacing in the same step: extra empty lines, spaces at line ends and the last line break.
+- New preview of the comment cleaner: a web page shows every line it would remove before anything changes (`preview`), and AI agents get the same list as text (`preview --ai`).
+- New test overlay (`test-gate.exe`, `Run_Tests.cmd`): tests run in a small window on your second screen that never takes focus from a game. Pause freezes them, Play continues, Stop ends them and the AI agent works on without tests.
+- Tests now run at low priority, so games keep the processor.
+- Releases now keep the newest 10 versions; older releases are deleted together with their tags.
+- Every project on GitHub now gets the same two checks: the leak check looks at what each push adds, and the project's tests run.
+- The leak check can now read the private values of your other apps (for example saved account names) from the private folder, without ever writing them anywhere.
 - Fewer false alarms in bundled scripts and source maps (library code no longer looks like servers, customer IDs or
   name lists); they are offered for deletion instead of the vault. Saved logs in a `logs` folder and stale programs in
   `artifacts` / `publish` / `dist` / `out` folders can now be deleted with one fix. Installers you build (`.msi`) are
@@ -22,6 +29,13 @@
 - Logs and test reports (TRX, `.log`) that name your PC, user or folders are one row per project instead of three
   rows per file, and the fix deletes them (they are rebuilt next run) instead of moving them to the vault.
 ### Technical
+- `Sanitization.Comments`: `Cleaner` merges comment removal and tidy (`Tidy` Full/BlankOnly/None per language, `Language.Literals` protects multi-line strings, here-docs, YAML block scalars, markup text; literal and code equality verified; signed scripts and `xml:space="preserve"` untouched); `Edit` list feeds `PreviewPage` (HTML) and the `preview [--ai] [--all]` text listing.
+- New `src/Sanitization.TestGate` (NativeAOT Avalonia): detached host per project runs `build/app.json` checks in a below-normal-priority kill-on-close job, NtSuspend/NtResume for Pause, `%LOCALAPPDATA%\TestGate` state files (`paused`, `stopped.json` 12 h); exit 4 = stopped, 5 = paused/still running. Tests: `TestGateTests`.
+- Shared CI: `docs/ci/leak-check.yml` (`ai-sanitize check . --since <base>`, downloaded from the owner's public Sanitization release) and `docs/ci/ci.yml` (every `build/app.json` check whose `when` is absent, `always` or `ci`), synced to `.github/workflows` by `Sync-Projects.ps1`; actions pinned by SHA. New check scope `--since COMMIT` (`CheckScope.Since`).
+- `VaultTerms`: `<vault>/private-terms.txt` and `<vault>/private-sources.txt` (`json <folder> <file> <fields>`, `folders <folder> <regex>`) add private terms to the scan.
+- RepoBuild: `--checks` runs only the checks (CI); `when: "ci"` / `"local"` steps; `script` publishing also prunes to `keep`.
+- RepoBuild: checks go through `test-gate` when installed (`TestGate.cs`, off with `TESTGATE=off` or in CI); retention keeps 10 releases and deletes older releases (`--cleanup-tag`) and older `v*` tags.
+- `developer_tools/Run_Tests.cmd` added to the synced launchers; shared agent rules: preview before cleaning, tests only through `Run_Tests.cmd`, plain-language changelog lines.
 - `Heuristics.IsGeneratedBundle` / `IsDeletableGenerated`, `Patterns.LogFolder` / `BuildOutputFolder` / `BundleFile`;
   `Scanner.GeneratedBundleCategory` fold; `ShippedPdbCategory` gets DeleteFiles in build output folders; new
   `MsiPackage` (msi.dll LibraryImport, `AllowUnsafeBlocks`) and `Scanner.ShippedInstallerCategory`; Fixer DeleteFiles guard

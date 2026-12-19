@@ -31,6 +31,7 @@ public sealed record Syntax
     public Func<string, int, bool>? BlockOk { get; init; }
     public Func<string, string?>? Refuse { get; init; }
     public Func<string, Span, bool>? Functional { get; init; }
+    public int TopLevelBlank { get; init; } = 1;
 }
 
 public sealed class CodeLanguage(Syntax s) : Language
@@ -40,6 +41,16 @@ public sealed class CodeLanguage(Syntax s) : Language
         if (s.Refuse?.Invoke(text) is { } why) throw new LexException(why);
         return new Lexer(text, s).Run();
     }
+
+    public override List<Span> Literals(string text)
+    {
+        if (s.Refuse?.Invoke(text) is { } why) throw new LexException(why);
+        var lexer = new Lexer(text, s);
+        lexer.Run();
+        return lexer.Literals;
+    }
+
+    public override int MaxBlank(string next) => next.Length > 0 && !char.IsWhiteSpace(next[0]) ? s.TopLevelBlank : 1;
 
     public override bool IsFunctional(string text, Span c) => s.Functional?.Invoke(text, c) ?? false;
 
@@ -51,6 +62,7 @@ public sealed class CodeLanguage(Syntax s) : Language
         };
 
         private readonly List<Span> _found = [];
+        public List<Span> Literals { get; } = [];
         private readonly Stack<bool> _parens = new();
         private int _p;
         private int _last = -1;
@@ -70,7 +82,11 @@ public sealed class CodeLanguage(Syntax s) : Language
             if (s.CodeEscape && c == '\\') { _p += 2; return; }
             if (Comment(record)) return;
             var start = _p;
-            if (!Text())
+            if (Text())
+            {
+                if (record && Spans(t, new Span(start, _p))) Literals.Add(new Span(start, _p));
+            }
+            else
             {
                 if (c == '(') _parens.Push(AfterWord("if", "while", "for", "with"));
                 else if (c == ')') _parenAllowsRegex = _parens.Count > 0 && _parens.Pop();

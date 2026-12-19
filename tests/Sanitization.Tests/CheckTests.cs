@@ -115,6 +115,26 @@ public class CheckTests
     }
 
     [Fact]
+    public async Task Ci_checks_only_what_the_commits_after_the_base_add()
+    {
+        using var bare = new TestRepo(false);
+        using var repo = Published(bare, ("old.md", "token " + Fakes.GitHubToken + "\n"));
+        var basis = repo.Git("rev-parse", "HEAD").Trim();
+        repo.Git("push", "-q", "origin", "main");
+        repo.Write("good.md", "fine\n");
+        repo.Commit("second");
+        repo.Git("push", "-q", "origin", "main");
+        Assert.Equal(0, (await Check(repo.Path, "--since", basis)).Code);
+        repo.Write("bad.md", "key " + Fakes.GitHubToken + "\n");
+        repo.Commit("third");
+        repo.Git("push", "-q", "origin", "main");
+        var r = await Check(repo.Path, "--since", basis);
+        Assert.Equal(1, r.Code);
+        Assert.Contains("bad.md", r.Out);
+        Assert.DoesNotContain("old.md", r.Out);
+    }
+
+    [Fact]
     public async Task A_project_without_any_commit_can_be_checked()
     {
         using var repo = new TestRepo();

@@ -19,6 +19,9 @@ public sealed partial class PowerShellLanguage : Language, IDisposable
 
     public override List<Span> Find(string text) => Tokens(text).Where(x => x.Kind == "Comment").Select(x => new Span(x.Start, x.End)).ToList();
 
+    public override List<Span> Literals(string text) =>
+        Tokens(text).Where(x => x.Kind.Contains("String", StringComparison.Ordinal)).Select(x => new Span(x.Start, x.End)).Where(x => Spans(text, x)).ToList();
+
     public override bool IsFunctional(string text, Span c) => Signature().IsMatch(text.AsSpan(c.Start, c.End - c.Start));
 
     public override void Verify(string before, string after)

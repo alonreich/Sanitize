@@ -4,6 +4,8 @@ public readonly record struct Span(int Start, int End);
 
 public sealed class LexException(string message) : Exception(message);
 
+public enum Tidy { Full, BlankOnly, None }
+
 public abstract class Language
 {
     public virtual bool JoinWithSpace => true;
@@ -13,6 +15,14 @@ public abstract class Language
     public virtual bool IsFunctional(string text, Span comment) => false;
 
     public virtual void Verify(string before, string after) { }
+
+    public virtual Tidy Tidy => Tidy.Full;
+
+    public virtual List<Span> Literals(string text) => [];
+
+    public virtual int MaxBlank(string next) => 1;
+
+    public static bool Spans(string t, Span s) => t.AsSpan(s.Start, s.End - s.Start).IndexOfAny('\n', '\r') >= 0;
 
     public static int LineEnd(string t, int i)
     {

@@ -1,0 +1,177 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Threading;
+
+namespace Sanitization.TestGate;
+
+public sealed class OverlayApp : Application
+{
+    public static Host? Host { get; set; }
+
+    public static int Result { get; private set; } = Exit.Error;
+
+    public override void Initialize()
+    {
+        Styles.Add(new Avalonia.Themes.Fluent.FluentTheme());
+        RequestedThemeVariant = ThemeVariant.Dark;
+    }
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop && Host is { } host)
+        {
+            desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var window = new Overlay(host);
+            window.Show();
+            new Thread(() =>
+            {
+                Result = host.Run();
+                Dispatcher.UIThread.Post(() => window.Finish(Result, () => desktop.Shutdown(Result)));
+            }) { IsBackground = true }.Start();
+        }
+        base.OnFrameworkInitializationCompleted();
+    }
+}
+
+public sealed class Overlay : Window
+{
+    private static readonly IBrush Surface = Brush.Parse("#1e293b");
+    private static readonly IBrush Panel = Brush.Parse("#273548");
+    private static readonly IBrush Muted = Brush.Parse("#94a3b8");
+    private static readonly IBrush Text = Brush.Parse("#e2e8f0");
+    private static readonly IBrush Accent = Brush.Parse("#60a5fa");
+    private static readonly IBrush Good = Brush.Parse("#4ade80");
+    private static readonly IBrush Bad = Brush.Parse("#f87171");
+    private static readonly IBrush Warn = Brush.Parse("#fbbf24");
+
+    private readonly Host _host;
+    private readonly TextBlock _title = Label(17, FontWeight.Bold);
+    private readonly TextBlock _status = Label(13, FontWeight.SemiBold);
+    private readonly TextBlock _check = Label(13);
+    private readonly TextBlock _current = Label(12);
+    private readonly TextBlock _counts = Label(13, FontWeight.SemiBold);
+    private readonly TextBlock _percent = Label(22, FontWeight.Bold);
+    private readonly TextBlock _failures = Label(12);
+    private readonly ProgressBar _bar = new() { Minimum = 0, Maximum = 100, Height = 14, Foreground = Accent, Background = Panel };
+    private readonly Button _pause = Action("⏸  Pause");
+    private readonly Button _stop = Action("⏹  Stop");
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+
+    public Overlay(Host host)
+    {
+        _host = host;
+        Title = "Tests - " + host.State.Project;
+        Width = 460;
+        SizeToContent = SizeToContent.Height;
+        CanResize = false;
+        ShowInTaskbar = false;
+        ShowActivated = false;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        WindowDecorations = Avalonia.Controls.WindowDecorations.BorderOnly;
+        Background = Surface;
+        _failures.Foreground = Bad;
+        _failures.MaxLines = 4;
+        _current.Foreground = Muted;
+        _check.Foreground = Text;
+        _pause.Click += (_, _) => Gate.SetPaused(!Gate.Paused);
+        _stop.Click += (_, _) => { Gate.SetStopped(host.State.Project); host.RequestStop(); };
+        _title.Text = "Tests  ·  " + host.State.Project;
+        var buttons = new Grid { ColumnDefinitions = new ColumnDefinitions("*,10,*"), Margin = new Thickness(0, 12, 0, 0) };
+        buttons.Children.Add(_pause);
+        Grid.SetColumn(_stop, 2);
+        buttons.Children.Add(_stop);
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        header.Children.Add(new StackPanel { Spacing = 2, Children = { _title, _status } });
+        Grid.SetColumn(_percent, 1);
+        header.Children.Add(_percent);
+        Content = new Border
+        {
+            BorderBrush = Accent, BorderThickness = new Thickness(0, 4, 0, 0), Padding = new Thickness(18, 14, 18, 16),
+            Child = new StackPanel
+            {
+                Spacing = 6,
+                Children =
+                {
+                    header, _bar, _counts, _check, _current, _failures, buttons,
+                    new TextBlock { Text = "Pause freezes the tests at once. Stop ends them; the AI agent then works without tests and reminds you at the end.", FontSize = 11, Foreground = Muted, TextWrapping = TextWrapping.Wrap },
+                },
+            },
+        };
+        Place();
+        Opened += (_, _) => Native.NoActivate(TryGetPlatformHandle()?.Handle ?? 0);
+        _timer.Tick += (_, _) => Refresh();
+        _timer.Start();
+        Refresh();
+    }
+
+    private static TextBlock Label(double size, FontWeight weight = FontWeight.Normal) =>
+        new() { FontSize = size, FontWeight = weight, Foreground = Text, TextWrapping = TextWrapping.Wrap };
+
+    private static Button Action(string text) => new()
+    {
+        Content = text, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
+        FontSize = 15, FontWeight = FontWeight.SemiBold, Padding = new Thickness(0, 9), Background = Panel, Foreground = Text, Focusable = false,
+    };
+
+    private void Place()
+    {
+        var all = Screens.All;
+        var target = all.FirstOrDefault(s => !s.IsPrimary) ?? Screens.Primary ?? all.FirstOrDefault();
+        if (target is null) return;
+        var secondary = !target.IsPrimary;
+        Topmost = secondary;
+        var slot = Math.Max(0, Gate.Running().Count(r => r.Pid != Environment.ProcessId));
+        var scale = target.Scaling;
+        var area = target.WorkingArea;
+        var width = (int)(Width * scale);
+        var height = (int)(330 * scale);
+        var margin = (int)(16 * scale);
+        Position = new PixelPoint(area.Right - width - margin, Math.Max(area.Y, area.Bottom - height - margin - slot * (height + margin)));
+    }
+
+    private void Refresh()
+    {
+        var s = _host.State;
+        var paused = s.Phase == "paused";
+        _bar.Value = s.Percent;
+        _bar.IsIndeterminate = s.Total == 0 && !paused && !s.Final;
+        _bar.Foreground = paused ? Warn : s.Failed > 0 ? Bad : Accent;
+        _percent.Text = s.Percent + "%";
+        _status.Text = s.Phase switch
+        {
+            "paused" => "PAUSED  ·  press Play to continue",
+            "running" or "starting" => "RUNNING",
+            _ => s.Phase.ToUpperInvariant(),
+        };
+        _status.Foreground = paused ? Warn : s.Failed > 0 ? Bad : Accent;
+        _check.Text = s.CheckCount > 0 ? $"Check {s.CheckIndex} of {s.CheckCount}:  {s.Check}" : "Preparing...";
+        _current.Text = s.Current.Length > 0 ? "Now: " + s.Current : " ";
+        var left = s.Total > 0 ? Math.Max(0, s.Total - s.Passed - s.Failed - s.Skipped) : -1;
+        _counts.Text = $"✔ {s.Passed} passed    ✖ {s.Failed} failed    ↷ {s.Skipped} skipped" + (left >= 0 ? $"    ⧗ {left} left" : "");
+        _failures.Text = s.Failures.Count > 0 ? "Failed: " + string.Join(", ", s.Failures.TakeLast(4).Select(f => f.Length > 60 ? f[^60..] : f)) : "";
+        _failures.IsVisible = s.Failures.Count > 0;
+        _pause.Content = paused ? "▶  Play" : "⏸  Pause";
+        _pause.Background = paused ? Brush.Parse("#14532d") : Panel;
+    }
+
+    public void Finish(int result, Action close)
+    {
+        Refresh();
+        _pause.IsEnabled = false;
+        _stop.IsEnabled = false;
+        _bar.Foreground = result == Exit.Passed ? Good : result == Exit.Stopped ? Warn : Bad;
+        _status.Foreground = _bar.Foreground;
+        _status.Text = result switch
+        {
+            Exit.Passed => "ALL PASSED  ·  closing in a few seconds",
+            Exit.Stopped => "STOPPED by you  ·  the AI agent will work without tests",
+            Exit.Failed => "SOME TESTS FAILED  ·  the AI agent sees the list",
+            _ => "COULD NOT RUN  ·  the AI agent sees why",
+        };
+        DispatcherTimer.RunOnce(close, TimeSpan.FromSeconds(result == Exit.Passed ? 5 : 12));
+    }
+}

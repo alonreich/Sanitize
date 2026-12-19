@@ -4,6 +4,13 @@ public sealed class CSharpLanguage : Language
 {
     public override List<Span> Find(string text) => new Lexer(text).Run();
 
+    public override List<Span> Literals(string text)
+    {
+        var lexer = new Lexer(text);
+        lexer.Run();
+        return lexer.Literals;
+    }
+
     public static bool KeepDocComments { get; set; }
 
     public override bool IsFunctional(string text, Span c) => KeepDocComments && (At(text, c.Start, "///") || At(text, c.Start, "/**"));
@@ -11,6 +18,7 @@ public sealed class CSharpLanguage : Language
     private sealed class Lexer(string t)
     {
         private readonly List<Span> _found = [];
+        public List<Span> Literals { get; } = [];
         private int _p;
 
         public List<Span> Run()
@@ -80,6 +88,7 @@ public sealed class CSharpLanguage : Language
             if (verbatim) { _p = i + 1; Verbatim(start, dollars > 0); }
             else if (quotes >= 3) { _p = i + quotes; Raw(start, quotes, dollars); }
             else { _p = i + 1; Regular(start, dollars > 0); }
+            if (record && Spans(t, new Span(start, _p))) Literals.Add(new Span(start, _p));
             return true;
         }
 

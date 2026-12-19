@@ -10,7 +10,7 @@
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <ApplicationIcon>..\Sanitization.App\Assets\Sanitization.ico</ApplicationIcon>
-    <AssemblyTitle>remove-comments (lists code comments, asks, removes them)</AssemblyTitle>
+    <AssemblyTitle>remove-comments (removes code comments and tidies spacing; preview first)</AssemblyTitle>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
   </PropertyGroup>
 </Project>

@@ -61,8 +61,43 @@ public class CommentCleanerTests
     public void A_file_that_does_not_parse_is_refused(string file, string text) => Assert.Throws<LexException>(() => Clean(file, text));
 
     [Fact]
-    public void Blank_lines_around_a_removed_comment_collapse_but_others_stay() =>
-        Assert.Equal("a();\n\n\nb();\n\nc();\n", Clean("a.cs", "a();\n\n\nb();\n\n// gone\n\nc();\n"));
+    public void Blank_lines_collapse_to_one_everywhere() =>
+        Assert.Equal("a();\n\nb();\n\nc();\n", Clean("a.cs", "a();\n\n\nb();\n\n// gone\n\nc();\n"));
+
+    [Theory]
+    [InlineData("a.cs", "\n\nx();   \n\n\n\ny();\t\n\n\n", "x();\n\ny();\n")]
+    [InlineData("a.cs", "x();", "x();\n")]
+    [InlineData("a.cs", "var s = @\"a  \n\n\n  b\";  \n", "var s = @\"a  \n\n\n  b\";\n")]
+    [InlineData("a.cs", "var s = \"\"\"\n  a  \n\n\n  \"\"\";\n", "var s = \"\"\"\n  a  \n\n\n  \"\"\";\n")]
+    [InlineData("a.js", "x = `a  \n\n\nb`;  \n", "x = `a  \n\n\nb`;\n")]
+    [InlineData("a.py", "s = \"\"\"a  \n\n\n\"\"\"\n\n\n\n\ndef f():\n    x = 1\n\n\n    y = 2\n", "s = \"\"\"a  \n\n\n\"\"\"\n\n\ndef f():\n    x = 1\n\n    y = 2\n")]
+    [InlineData("a.sh", "cat <<EOF\na  \n\n\nEOF\n\n\necho  \n", "cat <<EOF\na  \n\n\nEOF\n\necho\n")]
+    [InlineData("a.sh", "echo a \\\n\n\necho b\n", "echo a \\\n\n\necho b\n")]
+    [InlineData("a.yml", "run: |\n  a  \n\n\n  b\nc: 1  \n", "run: |\n  a  \n\n\n  b\nc: 1\n")]
+    [InlineData("a.cmd", "set X=a  \r\n\r\n\r\necho %X%\r\n", "set X=a  \r\n\r\necho %X%\r\n")]
+    [InlineData("a.ini", "[a]\nb = c  \n\n\nd = e\n", "[a]\nb = c  \n\nd = e\n")]
+    [InlineData("a.xml", "<a>\n  <b>t  \n\n\n  u</b>  \n\n\n</a>\n", "<a>\n  <b>t  \n\n\n  u</b>\n\n</a>\n")]
+    [InlineData("a.html", "<pre>a  \n\n\nb</pre>  \n", "<pre>a  \n\n\nb</pre>\n")]
+    [InlineData("a.ps1", "$s = @\"\na  \n\n\n\"@  \n\n\n$t = 1\n", "$s = @\"\na  \n\n\n\"@\n\n$t = 1\n")]
+    [InlineData("a.xml", "<a xml:space=\"preserve\">\n\n\n\t<b>x</b>  \n</a>", "<a xml:space=\"preserve\">\n\n\n\t<b>x</b>  \n</a>")]
+    [InlineData("a.cs", "var s = \"# SIG # Begin signature block\";  \n", "var s = \"# SIG # Begin signature block\";\n")]
+    public void Spacing_is_tidied_but_strings_stay_exact(string file, string before, string after) => Assert.Equal(after, Clean(file, before));
+
+    [Fact]
+    public void A_signed_script_is_never_touched() =>
+        Assert.Throws<LexException>(() => Clean("a.ps1", "# gone\nx\n# SIG # Begin signature block\n# abc\n# SIG # End signature block\n"));
+
+    [Fact]
+    public void Every_change_is_listed_for_the_preview()
+    {
+        var result = Cleaner.Clean("x();  // gone\n\n\n// gone too\ny();  \n", Registry.For("a.cs")!);
+        Assert.Equal("x();\n\ny();\n", result.Text);
+        Assert.Equal(2, result.Comments);
+        Assert.Contains(result.Edits, e => e is { Line: 1, Kind: EditKind.Comment, After: "x();" });
+        Assert.Contains(result.Edits, e => e is { Line: 3, Kind: EditKind.BlankLine });
+        Assert.Contains(result.Edits, e => e is { Line: 4, Kind: EditKind.CommentLine, Before: "// gone too" });
+        Assert.Contains(result.Edits, e => e is { Line: 5, Kind: EditKind.Spaces, After: "y();" });
+    }
 
     [Fact]
     public void A_build_sentinel_tag_keeps_its_comment() =>
@@ -105,6 +140,26 @@ public class CommentCleanerTests
         repo.Commit("second");
         Assert.Equal(0, Run(repo.Path, "y\n").Exit);
         Assert.Equal("x();\n", File.ReadAllText(Path.Combine(repo.Path, "old.cs")));
+    }
+
+    [Fact]
+    public void Preview_shows_everything_and_changes_nothing()
+    {
+        using var repo = new TestRepo();
+        repo.Write("a.cs", "x();  // gone\n\n\n\ny();   \n");
+        var page = Path.Combine(repo.Path, "..", Path.GetFileName(repo.Path) + "-page");
+        var o = new StringWriter();
+        var app = new App(repo.Path, new StringReader("y\n"), o, true, new Options(Preview: true, PageFolder: page));
+        Assert.Equal(0, app.Run());
+        Assert.Equal("x();  // gone\n\n\n\ny();   \n", File.ReadAllText(Path.Combine(repo.Path, "a.cs")));
+        Assert.Contains("1: // gone", o.ToString());
+        Assert.Contains("BLANK    empty line(s) removed: 3-4", o.ToString());
+        Assert.Contains("SPACES   spaces removed at the end of line(s): 5", o.ToString());
+        Assert.Contains("nothing was changed", o.ToString());
+        var html = File.ReadAllText(app.PagePath!);
+        Assert.Contains("PREVIEW ONLY", html);
+        Assert.Contains("// gone", html);
+        Directory.Delete(page, true);
     }
 
     [Fact]

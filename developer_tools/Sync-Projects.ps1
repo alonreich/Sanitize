@@ -3,7 +3,7 @@ $root = Split-Path $PSScriptRoot
 $utf8 = [Text.UTF8Encoding]::new($false)
 $pattern = '(?s)<!-- shared:start.*?<!-- shared:end -->'
 $shared = [IO.File]::ReadAllText("$root\docs\agents\AGENTS.shared.md").Trim() -replace "`r`n", "`n"
-$wrappers = 'Find_and_Remove_Comments.cmd', 'Sanitize_Check.cmd'
+$wrappers = 'Find_and_Remove_Comments.cmd', 'Sanitize_Check.cmd', 'Run_Tests.cmd'
 $drive = [IO.Path]::GetPathRoot($root)
 $folders = @(Get-ChildItem (Split-Path $root) -Directory) + @(Get-ChildItem $drive -Directory) | Sort-Object FullName -Unique
 
@@ -38,6 +38,21 @@ foreach ($folder in $folders) {
         }
         [IO.File]::WriteAllText($target, $text, $utf8)
         $changed += "developer_tools\$name"
+    }
+    $appJson = Join-Path $folder.FullName 'build\app.json'
+    $sharedCi = -not ((Test-Path $appJson) -and (Read-Plain $appJson) -match '"sharedCi"\s*:\s*false')
+    foreach ($wf in @('leak-check.yml') + @(if ($sharedCi) { 'ci.yml' })) {
+        $ci = Join-Path $folder.FullName ".github\workflows\$wf"
+        $ciText = Read-Plain "$root\docs\ci\$wf"
+        $ciCurrent = if (Test-Path $ci) { Read-Plain $ci } else { '' }
+        if ($ciCurrent -cne $ciText) {
+            if ($ciCurrent -and -not $ciCurrent.StartsWith('# Shared CI')) { "OWN CI    $($folder.Name)\.github\workflows\$wf (left as it is)" }
+            else { [void][IO.Directory]::CreateDirectory((Split-Path $ci)); [IO.File]::WriteAllText($ci, $ciText, $utf8); $changed += ".github\workflows\$wf" }
+        }
+    }
+    foreach ($name in 'CLAUDE.md', 'GEMINI.md') {
+        $file = Join-Path $folder.FullName $name
+        if ((Test-Path $file) -and (Read-Plain $file).Trim() -ne '@AGENTS.md') { "NOT A POINTER $($folder.Name)\$name (should hold only @AGENTS.md)" }
     }
     $buildTool = Join-Path $folder.FullName 'build\RepoBuild'
     if ($folder.FullName -ne $root -and (Test-Path $buildTool)) {

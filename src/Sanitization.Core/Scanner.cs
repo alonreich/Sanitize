@@ -105,7 +105,7 @@ public sealed partial class Scanner(RuleSet rules)
         var origin = project.IsGit ? (await Git.TryOutAsync(project.Path, ct, "remote", "get-url", "origin")).Trim() : "";
         var owner = Patterns.GitHubRemote().Match(System.Text.RegularExpressions.Regex.Replace(origin, @"://[^/@\s]+@", "://"));
         id = id.WithProject(localName, localEmail, owner.Success ? owner.Groups[1].Value : null, project.TopLevelOnly ? null : project.Path);
-        var rules = new RuleSet(id, terms, localEmail.Length > 0 ? [localEmail] : [], ignored, context.Orgs.All);
+        var rules = new RuleSet(id, [.. terms, .. VaultTerms.Load(project)], localEmail.Length > 0 ? [localEmail] : [], ignored, context.Orgs.All);
         return new Scanner(rules) { _p = project, _ctx = context };
     }
 

@@ -6,7 +6,8 @@ WHAT IT IS
   history, so private repos can be made public. Two front-ends, one engine:
     Compiled\sanitize.exe      Avalonia 12 GUI (NativeAOT)        - for humans
     Compiled\ai-sanitize.exe   console CLI (NativeAOT)            - for scripts / AI agents (same findings, same ids)
-  Plus Compiled\remove-comments.exe (NativeAOT): lists and removes code comments in any repository.
+  Plus Compiled\remove-comments.exe (NativeAOT): removes code comments AND tidies spacing in any repository (preview first).
+  Plus Compiled\test-gate.exe (NativeAOT, Avalonia): runs any repository's checks behind a pause/stop overlay on the 2nd screen.
   Stack: C# 14 / .NET 10 (net10.0-windows10.0.19041.0, for Windows OCR), Avalonia 12.1.1 (Fluent, compiled bindings),
   NativeAOT, xUnit. Windows only (DPAPI, WinRT OCR, win-x64).
   Owner's conventions: dev.cmd + dev_build.cmd + build.cmd identical in every sibling repo; UI look = slate palette of
@@ -63,29 +64,34 @@ LAYOUT
                                          build.cmd     = release: preflight (clean, default branch, pushed, tag free, gh login,
                                                          notes under "## Unreleased", green CI, leak scan) -> tests -> stamp +
                                                          commit + tag -> build -> push -> draft release, SHA-256 verified,
-                                                         published, older downloads pruned (5 kept). Any refusal = red
+                                                         published, older releases + their tags deleted (10 kept). Any refusal = red
                                                          RELEASE BLOCKED banner. Unfinished release = finished on next run.
                                          .\build.log is overwritten each run; first line = OK / WARN / FAIL.
   developer_tools\New-AppIcon.ps1        regenerates the shield icon
   developer_tools\Find_and_Remove_Comments.cmd  runs Compiled\remove-comments.exe on the repository it sits in
   developer_tools\Sanitize_Check.cmd            runs "Compiled\ai-sanitize.exe check ." on the repository it sits in
+  developer_tools\Run_Tests.cmd                 runs "Compiled\test-gate.exe <args>" on the repository it sits in (run | wait | status | allow)
                                          Both files are identical in every repository. They look for the .exe in <repo>\Compiled,
                                          ..\Sanitization\Compiled, then <drive>:\*\Sanitization\Compiled; exit 3 when it is missing.
   developer_tools\Sync-Projects.ps1      copies docs\agents\AGENTS.shared.md (between the shared:start / shared:end marks of
-                                         AGENTS.md / CLAUDE.md / GEMINI.md) and the two .cmd files into every repository next to this
-                                         one, or directly on the drive, whose AGENTS.md has the marks. A repository's own tool with
-                                         the same name is left alone (FreeVideoStudio keeps its own comment remover).
+                                         AGENTS.md / CLAUDE.md / GEMINI.md) and the developer_tools .cmd launchers into every repository
+                                         next to this one, or directly on the drive, whose AGENTS.md has the marks. A repository's own
+                                         tool with the same name is left alone (OWN TOOL). It also copies docs\ci\leak-check.yml and
+                                         docs\ci\ci.yml to .github\workflows (a project's own workflow of the same name stays: OWN CI)
+                                         and reports a CLAUDE.md / GEMINI.md that is not just @AGENTS.md (NOT A POINTER).
                                          It also copies build\RepoBuild and build\Bootstrap.ps1 (THIS repository holds the master copy)
                                          to every repository that has build\RepoBuild, and installs the git hooks. A file with
                                          uncommitted changes (LEFT) or a repository's own hook (OWN HOOK) is never overwritten.
                                          Run it again after cloning a repository: git does not carry hooks.
+  docs\ci\                               leak-check.yml (ai-sanitize check . --since <base>) and ci.yml (every build\app.json check
+                                         whose "when" is absent, "always" or "ci"): the shared GitHub workflows, master copy.
   developer_tools\git-hooks\             pre-commit -> leak-check --staged; pre-push -> leak-check --push <commits>, then git-lfs.
                                          leak-check runs "ai-sanitize.exe check"; a leak, an error or a missing .exe blocks.
                                          "check --staged" reads only the index + the commit identity, "check --push <commits>"
                                          only commits that no remote has (Scanner.Check.cs, CheckScope).
                                          FreeEDR calls leak-check from its own .githooks; the Epic switcher has its own guard.
   docs\CHANGELOG.md                      "## Unreleased" -> "What's new for you" + "Technical" (release gate reads it)
-  Compiled\                              sanitize.exe, ai-sanitize.exe, remove-comments.exe, libSkiaSharp.dll, libHarfBuzzSharp.dll, av_libglesv2.dll
+  Compiled\                              sanitize.exe, ai-sanitize.exe, remove-comments.exe, test-gate.exe, libSkiaSharp.dll, libHarfBuzzSharp.dll, av_libglesv2.dll
 
   src\Sanitization.Core   (net10.0-windows, IsAotCompatible; ALL logic lives here and is unit-tested)
     Models.cs            Severity (Critical<High<Medium<Low), FindingKind (TextValue | WholeFile | CommitIdentity | RemoteUrl),
@@ -190,17 +196,38 @@ LAYOUT
 
   src\Sanitization.Cli    (Exe, AssemblyName ai-sanitize -> ai-sanitize.exe, NativeAOT) Program.cs -> CliApp.RunAsync.
 
-  src\Sanitization.Comments (Exe, remove-comments.exe, NativeAOT, no packages, no switches)
+  src\Sanitization.Comments (Exe, remove-comments.exe, NativeAOT, no packages)
+    Program.cs           (none) = list + preview page when a person runs it + ask y/n | preview = view only, opens the page |
+                         preview --ai = view only, text, opens nothing | --all = whole project instead of uncommitted files.
     App.cs               scope = uncommitted files, or the whole project when nothing is uncommitted; lists, asks y/n, writes
-                         atomically (temp + move; refuses a file that changed meanwhile). Redirected output lists at most 200 lines.
-                         End of input = list only. Exit 0 done / nothing to do, 1 a file was skipped or failed, 2 answered n.
-    Cleaner.cs           rewrite + proof: the file is lexed again and must hold the same code and no comment, else it is skipped.
+                         atomically (temp + move; refuses a file that changed meanwhile). Redirected output lists at most 200 comments;
+                         blank lines / line-end spaces are listed as line ranges. Exit 0 done / clean / preview, 1 skipped or failed, 2 n.
+    Cleaner.cs           ONE pass: comments out + tidy (Language.Tidy: Full = line-end spaces, extra blank lines (max 1; Python 2
+                         before top-level), leading/trailing blank lines, final line break | BlankOnly = blank lines only (batch, INI,
+                         properties, make, .env, ignore files, Inno) | None (PHP, .sln)). Language.Literals = multi-line strings,
+                         here-docs, YAML block scalars, markup text: never changed. Proof: same code, same literals, kept comments
+                         only, Language.Verify; else the file is skipped. Signed scripts and xml:space="preserve" files untouched.
+                         Edit list (line, kind, before, after) feeds the listing and PreviewPage.cs (HTML, %TEMP%\remove-comments-preview).
     Registry.cs          file extension -> language; generated / vendored / doc files skipped; comments that tools read stay
                          (shebang, pragma-like directives, licences, rule tags in build\sentinels.txt, /// when the project
                          generates a documentation file).
     *Language.cs         CodeLanguage = one option-driven lexer (C family, JS / TS / JSX, Java, Kotlin, Swift, Go, Rust, Python, SQL,
                          Lua, Haskell, ...); CSharp, PowerShell (its own parser through one pwsh process), Line (shell, batch, YAML,
                          INI, Inno, ...) and Markup (XML, HTML, Vue, Razor, PHP, JSON) have their own.
+
+  src\Sanitization.TestGate (Exe test-gate.exe, NativeAOT, Avalonia; no XAML)
+    Program.cs           run [folder] [--release] [--forever] | wait | status | allow | host <root> <mode> (internal).
+    Follower.cs          what the agent sees: starts or attaches to the host, prints run.log, PROGRESS every 10 %; stops after
+                         8 min (exit 5) unless --forever or a person runs it; Pause -> exit 5 at once for agents; Stop -> exit 4
+                         with the "remind the user" text. A person starting it clears an earlier Stop.
+    Host.cs              detached per project: build\app.json checks (Checks.cs) in a job object (below-normal priority, killed with
+                         the host); dotnet test = build, --list-tests (total), run with console logger; OutputParser understands
+                         dotnet, unittest, pytest, TAP and node:test lines. Writes state.json, run.log, full.log.
+    Gate.cs              %LOCALAPPDATA%\TestGate (TESTGATE_HOME for tests): paused (global), stopped.json (12 h, pending projects).
+    Overlay.cs           460 px window on the first non-primary screen (topmost there; on a single screen not topmost),
+                         WS_EX_NOACTIVATE + tool window: never takes focus. Pause/Play, Stop, %, counts, current class, failures.
+    Native.cs            job object, NtSuspendProcess / NtResumeProcess, window styles.
+    RepoBuild\TestGate.cs (in every repo) runs checks through test-gate when it is found (off: TESTGATE=off or CI).
 
   tests\Sanitization.Tests  xUnit, parallelization off (shared static settings dir). TestRepo builds temporary git repos;
                          Fakes builds secret-looking values at runtime (no literal secrets in source: the tool scans
