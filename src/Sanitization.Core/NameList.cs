@@ -2,8 +2,6 @@ using System.Text.RegularExpressions;
 
 namespace Sanitization.Core;
 
-/// <summary>Names (teams, people, customers) can't be told apart from ordinary words, but a long list of them in a git-ignored
-/// data file is usually private. Counts the longest list of name-like strings: a JSON / JS array or a YAML "- item" block.</summary>
 public static partial class NameList
 {
     public const int Threshold = 15;
@@ -49,8 +47,6 @@ public static partial class NameList
         return best;
     }
 
-    /// <summary>Looks like a name: starts with a letter, letters / digits / spaces only, and either has a space, a capital or a
-    /// non-Latin letter (so lists of code words like "alarms", "storage" don't count).</summary>
     internal static bool IsName(string v)
     {
         v = v.Trim();

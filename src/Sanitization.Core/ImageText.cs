@@ -5,8 +5,6 @@ using Windows.Storage.Streams;
 
 namespace Sanitization.Core;
 
-/// <summary>Reads the text shown in screenshots / pictures with Windows' built-in OCR (no download, no network).
-/// Icons and tiny images are skipped; anything that fails simply returns null.</summary>
 public static class ImageText
 {
     public static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".jpe", ".jfif", ".bmp", ".gif", ".tif", ".tiff" };
@@ -24,7 +22,6 @@ public static class ImageText
         d.Length > 8 && (d[0] == 0x89 && d[1] == 0x50 && d[2] == 0x4E && d[3] == 0x47 || d[0] == 0xFF && d[1] == 0xD8 || d[0] == 0x42 && d[1] == 0x4D
                          || d[0] == 0x47 && d[1] == 0x49 && d[2] == 0x46 || d[0] == 0x49 && d[1] == 0x49 && d[2] == 0x2A || d[0] == 0x4D && d[1] == 0x4D && d[2] == 0x00);
 
-    /// <summary>The recognised text (lines joined by newlines), or null when the picture is too small, not an image, or OCR is unavailable.</summary>
     public static async Task<string?> ReadAsync(byte[] data, CancellationToken ct)
     {
         if (data.Length > MaxBytes || !LooksLikeImage(data) || Engine.Value is not { } engine) return null;

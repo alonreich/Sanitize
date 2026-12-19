@@ -46,7 +46,7 @@ foreach ($folder in $folders) {
         $ciText = Read-Plain "$root\docs\ci\$wf"
         $ciCurrent = if (Test-Path $ci) { Read-Plain $ci } else { '' }
         if ($ciCurrent -cne $ciText) {
-            if ($ciCurrent -and -not $ciCurrent.StartsWith('# Shared CI')) { "OWN CI    $($folder.Name)\.github\workflows\$wf (left as it is)" }
+            if ($ciCurrent -and -not ($ciCurrent.StartsWith('# Shared CI') -or $ciCurrent.Contains('SHARED_FROM: "Sanitization/docs/ci'))) { "OWN CI    $($folder.Name)\.github\workflows\$wf (left as it is)" }
             else { [void][IO.Directory]::CreateDirectory((Split-Path $ci)); [IO.File]::WriteAllText($ci, $ciText, $utf8); $changed += ".github\workflows\$wf" }
         }
     }

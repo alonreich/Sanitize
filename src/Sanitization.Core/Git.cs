@@ -70,7 +70,6 @@ public static class Git
     public static Task<ProcessResult> RunWithInputAsync(string repo, byte[] stdin, CancellationToken ct, params string[] args) =>
         Proc.RunAsync("git", repo, ["-c", "core.quotepath=false", .. args], ct, stdin);
 
-    /// <summary>git with extra environment (e.g. a private GIT_INDEX_FILE) and optional stdin.</summary>
     public static Task<ProcessResult> RunEnvAsync(string repo, IReadOnlyDictionary<string, string> env, byte[]? stdin, CancellationToken ct, params string[] args) =>
         Proc.RunAsync("git", repo, ["-c", "core.quotepath=false", .. args], ct, stdin, env);
 

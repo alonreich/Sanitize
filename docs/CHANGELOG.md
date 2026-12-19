@@ -6,6 +6,7 @@
 - New preview of the comment cleaner: a web page shows every line it would remove before anything changes (`preview`), and AI agents get the same list as text (`preview --ai`).
 - New test overlay (`test-gate.exe`, `Run_Tests.cmd`): tests run in a small window on your second screen that never takes focus from a game. Pause freezes them, Play continues, Stop ends them and the AI agent works on without tests.
 - Tests now run at low priority, so games keep the processor.
+- Fixed: a test that hangs no longer leaves the overlay stuck forever. After 10 minutes without any output the tests stop and the overlay names the last test it saw.
 - Releases now keep the newest 10 versions; older releases are deleted together with their tags.
 - Every project on GitHub now gets the same two checks: the leak check looks at what each push adds, and the project's tests run.
 - The leak check can now read the private values of your other apps (for example saved account names) from the private folder, without ever writing them anywhere.
@@ -34,6 +35,7 @@
 - Shared CI: `docs/ci/leak-check.yml` (`ai-sanitize check . --since <base>`, downloaded from the owner's public Sanitization release) and `docs/ci/ci.yml` (every `build/app.json` check whose `when` is absent, `always` or `ci`), synced to `.github/workflows` by `Sync-Projects.ps1`; actions pinned by SHA. New check scope `--since COMMIT` (`CheckScope.Since`).
 - `VaultTerms`: `<vault>/private-terms.txt` and `<vault>/private-sources.txt` (`json <folder> <file> <fields>`, `folders <folder> <regex>`) add private terms to the scan.
 - RepoBuild: `--checks` runs only the checks (CI); `when: "ci"` / `"local"` steps; `script` publishing also prunes to `keep`.
+- test-gate: a check with no output for 10 minutes is stopped as HUNG (`TESTGATE_HANG_MINUTES`); MSBuild variables of the calling `dotnet` are not passed to checks (a project pinned to another SDK failed with MSB4216).
 - RepoBuild: checks go through `test-gate` when installed (`TestGate.cs`, off with `TESTGATE=off` or in CI); retention keeps 10 releases and deletes older releases (`--cleanup-tag`) and older `v*` tags.
 - `developer_tools/Run_Tests.cmd` added to the synced launchers; shared agent rules: preview before cleaning, tests only through `Run_Tests.cmd`, plain-language changelog lines.
 - `Heuristics.IsGeneratedBundle` / `IsDeletableGenerated`, `Patterns.LogFolder` / `BuildOutputFolder` / `BundleFile`;

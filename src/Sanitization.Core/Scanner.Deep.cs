@@ -2,7 +2,6 @@ using System.Text;
 
 namespace Sanitization.Core;
 
-/// <summary>S1 (build paths inside programs you build) and S2 (old git data that only reflogs / unreachable objects still hold).</summary>
 public sealed partial class Scanner
 {
     public const string ShippedPdbCategory = "Program you build names a folder on this PC";
@@ -24,14 +23,12 @@ public sealed partial class Scanner
     };
     private const long MaxProgramBytes = 300L * 1024 * 1024;
 
-    /// <summary>"Your PC and user name" -> "PC and user name", so "contain your …" reads right.</summary>
     internal static string Lower(string category)
     {
         var c = category.ToLowerInvariant();
         return c.StartsWith("your ", StringComparison.Ordinal) ? c[5..] : c;
     }
 
-    /// <summary>The .pdb paths in a PE file's CodeView (RSDS) debug records.</summary>
     internal static List<string> PdbPaths(ReadOnlySpan<byte> data)
     {
         var result = new List<string>();
@@ -64,14 +61,11 @@ public sealed partial class Scanner
         foreach (var sub in ProjectDiscovery.SafeDirs(Path.Combine(root, rel)))
         {
             var name = Path.GetFileName(sub);
-            // Dot folders (.dev-run, .venv, ...) hold local tool / sandbox copies, not what you ship.
             if (name.StartsWith('.') || ProgramWalkSkip.Contains(name) || Git.IsRepo(sub)) continue;
             foreach (var f in ProgramFiles(root, rel.Length == 0 ? name : rel + "/" + name, depth + 1)) yield return f;
         }
     }
 
-    /// <summary>S1: programs built here (e.g. .\compiled\App.exe, git-ignored, so skipped by the main pass) whose debug record names a folder of
-    /// this PC: the project, the folder that holds it, or any path with your user / PC name.</summary>
     private async Task ScanShippedProgramsAsync(CancellationToken ct)
     {
         if (_p.TopLevelOnly) return;
@@ -154,8 +148,6 @@ public sealed partial class Scanner
         }
     }
 
-    /// <summary>S2: objects that no branch, tag or remote ref reaches any more (reflog-held history from before a rewrite, dropped stashes,
-    /// abandoned commits). Scanned with the same rules; one row per project, fixed by expiring the reflogs and pruning.</summary>
     private async Task ScanOldObjectsAsync(IProgress<(string, int, int)>? progress, CancellationToken ct)
     {
         var fsck = await Git.TryOutAsync(_p.Path, ct, "fsck", "--unreachable", "--no-reflogs", "--no-progress");
@@ -174,7 +166,6 @@ public sealed partial class Scanner
             var p = line.Trim().Split(' ');
             if (p.Length == 2 && long.TryParse(p[1], out var size) && size <= MaxBytes) wanted.Add(p[0]);
         }
-        // Values the current history / files already report are fixed there; this row is about what ONLY the old data still holds.
         var known = new HashSet<string>(_findings.Values.Select(f => f.Value), StringComparer.OrdinalIgnoreCase);
         var values = new Dictionary<string, Severity>(StringComparer.OrdinalIgnoreCase);
         var kinds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

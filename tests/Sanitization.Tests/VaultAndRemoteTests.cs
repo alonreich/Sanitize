@@ -17,8 +17,6 @@ public class VaultAndRemoteTests
 
     private static string TeamsJson(IEnumerable<string> names) => "{ \"teams\": [\n" + string.Join(",\n", names.Select(n => $"  \"{n}\"")) + "\n] }";
 
-    // ---- S1: never "clean" when the remote has commits this PC never downloaded ----
-
     [Fact]
     public async Task Remote_commits_this_PC_never_downloaded_are_reported_as_not_checked()
     {
@@ -77,8 +75,6 @@ public class VaultAndRemoteTests
         Assert.DoesNotContain("  CLEAN", text);
     }
 
-    // ---- S4: the private vault inside the scan folder is expected, not a problem ----
-
     [Fact]
     public async Task Vault_folder_inside_the_scan_folder_is_shown_as_vault_and_not_scanned()
     {
@@ -96,8 +92,6 @@ public class VaultAndRemoteTests
         Assert.Empty(result.Findings);
         Assert.Contains(result.Project.Notes, n => n.Contains("private vault", StringComparison.Ordinal));
     }
-
-    // ---- S3: must-have private files move to ..\Projects_Sensitive_Data\<project>\ ----
 
     [Fact]
     public async Task Git_ignored_private_file_moves_to_the_vault_and_undo_brings_it_back()
@@ -168,8 +162,6 @@ public class VaultAndRemoteTests
         Assert.False(f.Actions.HasFlag(FixActions.MoveToVault));
         Assert.True(f.Actions.HasFlag(FixActions.ReplaceInFile));
     }
-
-    // ---- S5: a long list of names in a git-ignored file gets a gentle flag ----
 
     [Fact]
     public async Task Long_name_list_in_an_ignored_file_is_flagged_and_can_move_to_the_vault()

@@ -10,8 +10,6 @@ public class ImprovementTests
     private static async Task<ProjectScanResult> Scan(TestRepo repo, ScanContext? ctx = null) =>
         await Scanner.ScanAsync(repo.Info, Fakes.Id, [], [], null, CancellationToken.None, ctx);
 
-    // Fictional values that the scanner must still detect. They are split so the
-    // scanner does not flag this test file itself.
     private const string Ip1 = "198." + "20.47.61";
     private const string Ip2 = "198." + "20.47.62";
     private const string Mail1 = "zq.one@" + "fictmail.net";

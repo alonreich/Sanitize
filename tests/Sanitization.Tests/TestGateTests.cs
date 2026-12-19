@@ -119,4 +119,29 @@ public sealed class TestGateTests : IDisposable
         var args = Host.BuildArgs(["App.Tests.csproj", "-c", "Release", "-r", "win-x64", "-p:VersionPrefix=0.0.0.1", "--filter", "Category!=Smoke", "--logger", "trx", "--blame-hang", "--no-build", "--", "RunConfiguration.X=1"]);
         Assert.Equal(["App.Tests.csproj", "-c", "Release", "-r", "win-x64", "-p:VersionPrefix=0.0.0.1"], args);
     }
+
+    [Fact]
+    public void A_check_that_prints_nothing_for_ten_minutes_counts_as_hung()
+    {
+        var saved = Environment.GetEnvironmentVariable("TESTGATE_HANG_MINUTES");
+        try
+        {
+            Environment.SetEnvironmentVariable("TESTGATE_HANG_MINUTES", null);
+            Assert.Equal(TimeSpan.FromMinutes(10), Host.HangLimit());
+            Environment.SetEnvironmentVariable("TESTGATE_HANG_MINUTES", "3");
+            Assert.Equal(TimeSpan.FromMinutes(3), Host.HangLimit());
+        }
+        finally { Environment.SetEnvironmentVariable("TESTGATE_HANG_MINUTES", saved); }
+    }
+
+    [Fact]
+    public void Build_settings_of_the_calling_dotnet_are_not_passed_to_the_tests()
+    {
+        Assert.True(Host.InheritedBuildSetting("MSBuildExtensionsPath"));
+        Assert.True(Host.InheritedBuildSetting("MSBUILD_EXE_PATH"));
+        Assert.True(Host.InheritedBuildSetting("MSBuildSDKsPath"));
+        Assert.True(Host.InheritedBuildSetting("DOTNET_HOST_PATH"));
+        Assert.False(Host.InheritedBuildSetting("PATH"));
+        Assert.False(Host.InheritedBuildSetting("DOTNET_ROOT"));
+    }
 }

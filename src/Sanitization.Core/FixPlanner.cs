@@ -86,8 +86,6 @@ public static class FixPlanner
         f.FixDescription = Describe(a, f, remoteWord, p) ?? noFix ?? "";
     }
 
-    /// <summary>A must-have private file (git-ignored, never committed, not on the remote) belongs in the vault next to the
-    /// project, not in it: moving keeps the real values for the owner's own deployment instead of replacing them with fakes.</summary>
     public static bool CanMoveToVault(ProjectInfo p, Finding f) =>
         p.IsGit && p.VaultPath is not null && f.InWorkingTree && f.FileState == FileState.Ignored && !f.InLocalHistory && !f.OnRemote
         && !f.InsideDocument && f.RelativePath.Length > 0 && f.Folders.Count == 0;
@@ -120,6 +118,5 @@ public static class FixPlanner
 
     public static bool TouchesHistory(Finding f) => (f.Actions & (FixActions.RewriteHistory | FixActions.DropFromHistory | FixActions.RewriteIdentity | FixActions.StripPhotoGpsInHistory | FixActions.PruneOldObjects)) != 0;
 
-    /// <summary>History work that rewrites commits (needs a clean working tree), as opposed to only pruning old objects.</summary>
     public static bool RewritesHistory(Finding f) => (f.Actions & (FixActions.RewriteHistory | FixActions.DropFromHistory | FixActions.RewriteIdentity | FixActions.StripPhotoGpsInHistory)) != 0;
 }

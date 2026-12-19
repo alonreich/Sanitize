@@ -80,8 +80,6 @@ public static class HistoryRewriter
         await Git.RunAsync(repo, ct, "gc", "--prune=now", "--quiet");
     }
 
-    /// <summary>Refs that point straight at a tree (tool snapshots such as refs/codex/...) can't go through fast-export. Each one is rebuilt in a
-    /// private index with the same replacements / dropped paths, written as a new tree, and the ref is moved to it.</summary>
     internal static async Task RewriteTreeRefsAsync(string repo, IReadOnlyList<string> treeRefs, Plan plan, CancellationToken ct)
     {
         if (treeRefs.Count == 0) return;

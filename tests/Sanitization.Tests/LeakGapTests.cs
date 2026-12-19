@@ -4,8 +4,6 @@ using Xunit;
 
 namespace Sanitization.Tests;
 
-/// <summary>Gaps found by a real audit: S1 folder paths of this PC (text + programs you build), S2 old git data held by reflogs,
-/// S3 one row (and a delete fix) for generated logs instead of three rows per file.</summary>
 public class LeakGapTests
 {
     private const string Parent = @"Q:\ZqWork";
@@ -30,8 +28,6 @@ public class LeakGapTests
         bytes.AddRange(new byte[64]);
         return [.. bytes];
     }
-
-    // ---- S1: folder paths of this PC ----
 
     [Theory]
     [InlineData(@"Q:\ZqWork\app", @"Q:\ZqWork")]
@@ -101,8 +97,6 @@ public class LeakGapTests
         Assert.All(found, f => Assert.Contains("/PDBALTPATH", f.NoFixReason));
     }
 
-    // ---- S2: old git data that only reflogs still hold ----
-
     [Fact]
     public async Task Reflog_held_commits_are_scanned_and_pruned_only_with_history_consent()
     {
@@ -151,8 +145,6 @@ public class LeakGapTests
         Assert.DoesNotContain(r.Findings, x => x.Category == Scanner.OldObjectsCategory);
         Assert.Contains(r.Project.Notes, n => n.Contains("old object", StringComparison.Ordinal));
     }
-
-    // ---- S3: generated logs fold into one row with a delete fix ----
 
     [Fact]
     public async Task Generated_logs_with_PC_and_user_name_are_one_row_and_get_deleted()

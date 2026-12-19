@@ -223,8 +223,6 @@ public static class Fixer
 
     private static string Full(ProjectInfo p, string rel) => Path.Combine(p.Path, rel.Replace('/', '\\'));
 
-    /// <summary>Copies the file to ..\Projects_Sensitive_Data\&lt;project&gt;\&lt;same path&gt;, checks the copy byte for byte, then removes it
-    /// from the project. Never overwrites a different copy already in the vault. Undo puts it back and removes the vault copy.</summary>
     internal static async Task<bool> MoveToVaultAsync(ProjectInfo p, string rel, UndoBatch undo, CancellationToken ct)
     {
         var vault = p.VaultPath ?? throw new InvalidOperationException("this project has no private vault folder");

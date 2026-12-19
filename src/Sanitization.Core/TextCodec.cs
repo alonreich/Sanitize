@@ -43,7 +43,6 @@ public static class TextCodec
         }
     }
 
-    /// <summary>UTF-16 LE text without a byte-order mark (e.g. PowerShell / MSBuild logs): almost every odd byte is 0 and the even bytes are printable.</summary>
     internal static bool LooksUtf16Le(byte[] data)
     {
         if (data.Length % 2 != 0) return false;

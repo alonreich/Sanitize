@@ -5,9 +5,6 @@ using Xunit;
 
 namespace Sanitization.Tests;
 
-/// <summary>Covers the deeper-detection work: full identity, noreply handles, all refs, UTF-16 logs, screenshots, committed logs,
-/// build output, infrastructure dumps, employer, bundles / .git leftovers, safe placeholders, code-not-hosts, packed DLLs, distinct placeholders.
-/// Fictional values only; anything the scanner must detect is assembled at run time so this file stays clean.</summary>
 public class DeeperDetectionTests
 {
     private const string Name = "Zqa Testerman";
@@ -36,7 +33,6 @@ public class DeeperDetectionTests
     private static Task<ProjectScanResult> Scan(TestRepo repo, MachineIdentity? id = null) =>
         Scanner.ScanAsync(repo.Info, id ?? Owner(), [], [], null, CancellationToken.None);
 
-    // 1 + 10: name, name in author fields, name-based e-mail, employer
     [Fact]
     public void Full_name_first_name_in_author_fields_name_email_and_employer_are_found()
     {
@@ -66,7 +62,6 @@ public class DeeperDetectionTests
         Assert.Equal("", IdentityText.OrgFromOneDriveFolder(@"C:\Users\x\OneDrive"));
     }
 
-    // 2 + 3: noreply handle and the handle itself
     [Fact]
     public void Github_handle_is_found_in_content_and_the_noreply_address_is_not_trusted()
     {
@@ -99,7 +94,6 @@ public class DeeperDetectionTests
         Assert.Equal("dev@example.com", repo.Git("config", "--local", "user.email").Trim());
     }
 
-    // 4: refs that point straight at a tree (tool snapshots)
     [Fact]
     public async Task Snapshot_refs_pointing_at_trees_are_scanned_and_rewritten()
     {
@@ -124,7 +118,6 @@ public class DeeperDetectionTests
         Assert.Contains("REDACTED_SECRET", content);
     }
 
-    // 5: UTF-16 text without a BOM
     [Fact]
     public void Utf16_text_without_bom_is_decoded_scanned_and_round_trips()
     {
@@ -137,7 +130,6 @@ public class DeeperDetectionTests
         Assert.Equal(TextEncodingKind.Binary, TextCodec.Decode([0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0xB8, 0x00]).Kind);
     }
 
-    // 6: screenshots (the OCR itself is Windows; here: what is and isn't treated as a picture)
     [Fact]
     public async Task Picture_reader_ignores_non_images_and_tiny_images()
     {
@@ -146,7 +138,6 @@ public class DeeperDetectionTests
         Assert.Null(await ImageText.ReadAsync(Encoding.ASCII.GetBytes("plain text"), CancellationToken.None));
     }
 
-    // 7: committed logs / test results
     [Fact]
     public async Task Committed_logs_and_test_results_are_flagged_and_dropped_from_history()
     {
@@ -164,7 +155,6 @@ public class DeeperDetectionTests
         Assert.DoesNotContain("run.trx", repo.Git("log", "--all", "--name-only", "--format="));
     }
 
-    // 8: build output
     [Fact]
     public async Task Build_output_with_your_user_path_is_one_row_and_the_fix_deletes_it()
     {
@@ -184,7 +174,6 @@ public class DeeperDetectionTests
         Assert.True(Directory.Exists(Path.Combine(repo.Path, "src", "App", "bin")));
     }
 
-    // 9: captured infrastructure
     [Fact]
     public async Task Dumps_of_internal_addresses_and_servers_are_flagged()
     {
@@ -215,7 +204,6 @@ public class DeeperDetectionTests
         Assert.DoesNotContain(result.Findings, f => f.Category == "Captured network / customer data");
     }
 
-    // 11: bundles, lost-found, stale worktree links
     [Fact]
     public async Task Bundles_lost_found_and_stale_worktree_links_are_found()
     {
@@ -242,7 +230,6 @@ public class DeeperDetectionTests
         Assert.False(Directory.Exists(Path.Combine(repo.Path, ".git", "worktrees", "gone-wt")));
     }
 
-    // 13: our own safe stand-ins are never reported
     [Theory]
     [InlineData("server nas.contoso.local and printer.contoso.local")]
     [InlineData("https://fabrikam-prod.service-now.com/now and https://contoso2.service-now.com")]
@@ -256,7 +243,6 @@ public class DeeperDetectionTests
     public void Map_files_are_skipped() =>
         Assert.True(Path.GetFileName("Sanitization/sanitize-map.local.json").Contains("sanitize-map", StringComparison.OrdinalIgnoreCase));
 
-    // 14: code is not a host name
     [Fact]
     public void Property_access_in_code_is_not_a_host_name_but_a_quoted_host_is()
     {
@@ -265,7 +251,6 @@ public class DeeperDetectionTests
         Assert.Contains(Rules(Fakes.Id).ScanText("server build01.zqnet.local", "notes.md"), h => h.Rule.Category == "Internal host name");
     }
 
-    // 15: packed DLLs
     [Fact]
     public async Task Gzipped_programs_are_unpacked_and_only_reported_when_they_hold_your_identity()
     {
@@ -285,7 +270,6 @@ public class DeeperDetectionTests
         Assert.Single(result.Findings, f => f.RelativePath == "libs/mine.dll.gz" && f.Category == "Compiled file contains your PC info");
     }
 
-    // 16: distinct placeholders
     [Fact]
     public void Duplicate_placeholders_saved_by_older_versions_are_repaired()
     {

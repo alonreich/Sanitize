@@ -4,7 +4,6 @@ using System.Text.RegularExpressions;
 
 namespace Sanitization.Core;
 
-/// <summary>Extra passes: screenshots (OCR), build output, .git metadata, tags, commit identities, infrastructure dumps, bundles, .gz.</summary>
 public sealed partial class Scanner
 {
     private const string BundleWhy = "A git bundle is a full copy of a repo's history, including everything you removed later. Delete it (or keep it off any share / zip).";
@@ -51,7 +50,6 @@ public sealed partial class Scanner
         d.Length > 4 && (d[0] == 0x4D && d[1] == 0x5A || d[0] == 0x7F && d[1] == 0x45 && d[2] == 0x4C && d[3] == 0x46
                          || d[0] == 0xCF && d[1] == 0xFA && d[2] == 0xED && d[3] == 0xFE || d[0] == 0xFE && d[1] == 0xED && d[2] == 0xFA && d[3] == 0xCF);
 
-    /// <summary>A .gz that holds a program (DLL / .so / .dylib) is unpacked and checked like any binary instead of being listed as "can't look inside".</summary>
     private bool CheckGzip(string full, string rel, FileState state)
     {
         byte[] inner;
@@ -106,7 +104,6 @@ public sealed partial class Scanner
             var raw = m.Groups[1].Value;
             var h = raw.ToLowerInvariant();
             var tld = h[(h.LastIndexOf('.') + 1)..];
-            // Server names are lower-case with a real top-level domain; code like System.Windows.Media or this.state.value is not.
             if (raw != h || !(tld.Length == 2 || CommonTlds.Contains(tld)) || code && !Heuristics.InsideStringLiteral(text, m.Index)) continue;
             if (Heuristics.IsSafeHost(h) || Heuristics.FileExtensionTlds.Contains(tld)) continue;
             if (RegistrableDomain(h) is not { } d || OrgTerms.Brands.Contains(d.Label) || InfraNoise.Contains(d.Label)) continue;
@@ -124,7 +121,6 @@ public sealed partial class Scanner
         if (!inTree) MarkHistory(f, isLocal, isRemote);
     }
 
-    /// <summary>Real bytes of a Git LFS pointer, when the object is in the local LFS store.</summary>
     private byte[]? LfsObject(byte[] data)
     {
         if (data.Length > 400 || !Encoding.ASCII.GetString(data).StartsWith("version https://git-lfs.github.com/spec/v1", StringComparison.Ordinal)) return null;
@@ -188,7 +184,6 @@ public sealed partial class Scanner
         _ => 1,
     };
 
-    /// <summary>bin / obj / TestResults are skipped by the main pass. Here they are checked for your identity only, and reported as one row per project.</summary>
     private async Task ScanBuildOutputAsync(CancellationToken ct)
     {
         if (_p.TopLevelOnly) return;
@@ -230,7 +225,6 @@ public sealed partial class Scanner
         }
     }
 
-    /// <summary>Things inside .git that hold identity: the repo's own user.name / user.email, stale worktree links, lost-found dumps, stashes.</summary>
     private async Task ScanGitMetadataAsync(CancellationToken ct)
     {
         foreach (var (key, replacement) in new[] { ("user.name", "Dev User"), ("user.email", "dev@example.com") })
@@ -298,8 +292,6 @@ public sealed partial class Scanner
         }
     }
 
-    /// <summary>One commit / tag identity. E-mails: real ones and GitHub noreply addresses that carry a user name. Names: real-looking full names,
-    /// and single-word names that are this owner's known names / handles or the handle in the same commit's noreply address.</summary>
     private void AddIdentity(string name, string email, string where, bool isLocal, bool isRemote)
     {
         name = name.Trim();

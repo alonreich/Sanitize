@@ -11,7 +11,7 @@ public sealed class Host
     private readonly StreamWriter _log;
     private readonly StreamWriter _full;
     private nint _job;
-    private bool _frozen;
+    private volatile bool _frozen;
     private volatile bool _stopRequested;
     private int _done;
     private int _units;
@@ -88,6 +88,13 @@ public sealed class Host
         Save();
         return exit;
     }
+
+    public static bool InheritedBuildSetting(string key) =>
+        key.StartsWith("MSBuild", StringComparison.OrdinalIgnoreCase) || key.Equals("DOTNET_HOST_PATH", StringComparison.OrdinalIgnoreCase)
+        || key.Equals("VSTEST_HOST_DEBUG", StringComparison.OrdinalIgnoreCase) || key.StartsWith("_MSBUILD", StringComparison.OrdinalIgnoreCase);
+
+    public static TimeSpan HangLimit() =>
+        int.TryParse(Environment.GetEnvironmentVariable("TESTGATE_HANG_MINUTES"), out var m) && m > 0 ? TimeSpan.FromMinutes(m) : TimeSpan.FromMinutes(10);
 
     private void Watch()
     {
@@ -175,6 +182,7 @@ public sealed class Host
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
         };
         foreach (var a in command.Skip(1)) info.ArgumentList.Add(a);
+        foreach (var key in info.Environment.Keys.Where(InheritedBuildSetting).ToList()) info.Environment.Remove(key);
         info.Environment["TESTGATE"] = "1";
         info.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
         info.Environment["DOTNET_NOLOGO"] = "1";
@@ -189,9 +197,11 @@ public sealed class Host
         var baseFailed = State.Failed;
         var baseSkipped = State.Skipped;
         var tail = new Queue<string>();
+        var lastOutput = DateTime.UtcNow;
         void Line(string? line)
         {
             if (line is null) return;
+            lastOutput = DateTime.UtcNow;
             lock (_gate)
             {
                 _full.WriteLine(line);
@@ -216,6 +226,20 @@ public sealed class Host
         p.ErrorDataReceived += (_, e) => Line(e.Data);
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();
+        var limit = HangLimit();
+        while (!p.WaitForExit(1000))
+        {
+            if (_frozen) { lastOutput = DateTime.UtcNow; continue; }
+            if (DateTime.UtcNow - lastOutput < limit) continue;
+            var last = string.IsNullOrEmpty(State.Current) ? "(no test name seen)" : State.Current;
+            var message = $"HUNG     no output for {(int)limit.TotalMinutes} minutes; stopped. Last test seen: {last}";
+            Log(message);
+            State.Failures = [.. State.Failures.Append($"HUNG after {last}: no output for {(int)limit.TotalMinutes} minutes").Take(50)];
+            State.Failed++;
+            Native.Kill(_job);
+            p.WaitForExit();
+            return 1;
+        }
         p.WaitForExit();
         if (_stopRequested) return -1;
         if (p.ExitCode != 0 && parser.Failed == 0)
