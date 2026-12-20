@@ -32,6 +32,7 @@
 - Logs and test reports (TRX, `.log`) that name your PC, user or folders are one row per project instead of three
   rows per file, and the fix deletes them (they are rebuilt next run) instead of moving them to the vault.
 ### Technical
+- RepoBuild: test-gate exit 5 now says "PAUSED OR STILL RUNNING" (it said the user paused even when the tests were only slow, e.g. FVS takes about 8.5 minutes).
 - test-gate: `OverlaySettings` (`%LOCALAPPDATA%\\TestGate\\overlay.json`: place, size, volume, mute; default width 690); `TestAudio` sets volume and mute on the Windows audio sessions of the processes in the test job object (Core Audio through vtable calls, NativeAOT-safe), re-applied every second so new sounds follow.
 - RepoBuild: release versions never clash: `CalVer.Next` gives the next free number for the date (calver YYYY.MM.DD.N, short YY.M.DDNN.0, day YY.M.D then YY.M.D.N); `patch` is gone. `devRun.run` starts a plain command (Python, Node, scripts) for `dev.cmd`; `--checks` uses a dev version (no network).
 - Five more projects use the shared build buttons (AI-Agent-Prompt, both Chrome extensions, Old_Fortnite, Power_Plan); 12 projects have `docs/index.md` as the start page.
