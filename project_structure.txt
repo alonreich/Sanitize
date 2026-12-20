@@ -226,9 +226,11 @@ LAYOUT
                          the host); dotnet test = build, --list-tests (total), run with console logger; OutputParser understands
                          dotnet, unittest, pytest, TAP and node:test lines. Writes state.json, run.log, full.log.
     Gate.cs              %LOCALAPPDATA%\TestGate (TESTGATE_HOME for tests): paused (global), stopped.json (12 h, pending projects).
-    Overlay.cs           460 px window on the first non-primary screen (topmost there; on a single screen not topmost),
+    Overlay.cs           690 px window (dotted grip top left = move; edges = resize; place and size remembered) on the first non-primary screen (topmost there; on a single screen not topmost),
                          WS_EX_NOACTIVATE + tool window: never takes focus. Pause/Play, Stop, %, counts, current class, failures.
     Native.cs            job object, NtSuspendProcess / NtResumeProcess, window styles.
+    OverlaySettings.cs   overlay.json in the TestGate home: place, size, test volume (default 50) and mute.
+    TestAudio.cs         Windows Core Audio: volume and mute of the audio sessions of the processes in the test job only.
     RepoBuild\TestGate.cs (in every repo) runs checks through test-gate when it is found (off: TESTGATE=off or CI).
 
   tests\Sanitization.Tests  xUnit, parallelization off (shared static settings dir). TestRepo builds temporary git repos;

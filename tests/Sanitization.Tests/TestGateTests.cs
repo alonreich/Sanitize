@@ -144,4 +144,40 @@ public sealed class TestGateTests : IDisposable
         Assert.False(Host.InheritedBuildSetting("PATH"));
         Assert.False(Host.InheritedBuildSetting("DOTNET_ROOT"));
     }
+
+    [Fact]
+    public void Overlay_starts_one_and_a_half_times_wider_with_sound_at_half()
+    {
+        var s = OverlaySettings.Load();
+        Assert.Equal(690, s.Width);
+        Assert.Null(s.Height);
+        Assert.Equal(50, s.Volume);
+        Assert.False(s.Muted);
+        Assert.Null(s.X);
+    }
+
+    [Fact]
+    public void Overlay_remembers_place_size_volume_and_mute()
+    {
+        new OverlaySettings { X = -1500, Y = 300, Width = 820, Height = 410, Volume = 35, Muted = true }.Save();
+        var s = OverlaySettings.Load();
+        Assert.Equal((-1500, 300, 820.0, 410.0, 35, true), (s.X!.Value, s.Y!.Value, s.Width, s.Height!.Value, s.Volume, s.Muted));
+    }
+
+    [Fact]
+    public void Broken_or_extreme_overlay_settings_fall_back_to_safe_values()
+    {
+        File.WriteAllText(OverlaySettings.Path, "{ not json");
+        Assert.Equal(690, OverlaySettings.Load().Width);
+        new OverlaySettings { Width = 10, Height = 5, Volume = 400 }.Save();
+        var s = OverlaySettings.Load();
+        Assert.Equal((OverlaySettings.MinWidth, OverlaySettings.MinHeight, 100), (s.Width, s.Height!.Value, s.Volume));
+    }
+
+    [Fact]
+    public void Test_sound_control_touches_nothing_when_no_test_is_running()
+    {
+        Assert.Equal(0, TestAudio.Apply([], 50, false));
+        Assert.Equal(0, TestAudio.Apply([uint.MaxValue - 7], 50, true));
+    }
 }

@@ -50,6 +50,7 @@ public sealed class StopNote
 [JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(RunState))]
 [JsonSerializable(typeof(StopNote))]
+[JsonSerializable(typeof(OverlaySettings))]
 internal sealed partial class GateJson : JsonSerializerContext;
 
 public static class Gate

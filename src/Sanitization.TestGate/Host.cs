@@ -45,6 +45,8 @@ public sealed class Host
 
     public void RequestStop() => _stopRequested = true;
 
+    public List<uint> TestProcesses() => Native.Members(_job);
+
     public int Run()
     {
         Log($"START    {State.Project}: {_checks.Count} check(s). Overlay on the second screen; tests run at low priority.");
