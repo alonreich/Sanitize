@@ -1,3 +1,5 @@
+Start at docs/index.md: it names the one doc for each job. This file is the detailed map of the files.
+
 SANITIZATION — PROJECT STRUCTURE & CONTEXT  (read this first; it is the single source of context for new work)
 ==========================================================================================================
 

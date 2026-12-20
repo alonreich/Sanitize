@@ -13,5 +13,6 @@
     <ProjectReference Include="..\..\src\Sanitization.Core\Sanitization.Core.csproj" />
     <ProjectReference Include="..\..\src\Sanitization.Comments\Sanitization.Comments.csproj" />
     <ProjectReference Include="..\..\src\Sanitization.TestGate\Sanitization.TestGate.csproj" />
+    <Compile Include="..\..\build\RepoBuild\CalVer.cs" Link="Shared\CalVer.cs" />
   </ItemGroup>
 </Project>

@@ -30,6 +30,8 @@
 - Logs and test reports (TRX, `.log`) that name your PC, user or folders are one row per project instead of three
   rows per file, and the fix deletes them (they are rebuilt next run) instead of moving them to the vault.
 ### Technical
+- RepoBuild: release versions never clash: `CalVer.Next` gives the next free number for the date (calver YYYY.MM.DD.N, short YY.M.DDNN.0, day YY.M.D then YY.M.D.N); `patch` is gone. `devRun.run` starts a plain command (Python, Node, scripts) for `dev.cmd`; `--checks` uses a dev version (no network).
+- Five more projects use the shared build buttons (AI-Agent-Prompt, both Chrome extensions, Old_Fortnite, Power_Plan); 12 projects have `docs/index.md` as the start page.
 - `Sanitization.Comments`: `Cleaner` merges comment removal and tidy (`Tidy` Full/BlankOnly/None per language, `Language.Literals` protects multi-line strings, here-docs, YAML block scalars, markup text; literal and code equality verified; signed scripts and `xml:space="preserve"` untouched); `Edit` list feeds `PreviewPage` (HTML) and the `preview [--ai] [--all]` text listing.
 - New `src/Sanitization.TestGate` (NativeAOT Avalonia): detached host per project runs `build/app.json` checks in a below-normal-priority kill-on-close job, NtSuspend/NtResume for Pause, `%LOCALAPPDATA%\TestGate` state files (`paused`, `stopped.json` 12 h); exit 4 = stopped, 5 = paused/still running. Tests: `TestGateTests`.
 - Shared CI: `docs/ci/leak-check.yml` (`ai-sanitize check . --since <base>`, downloaded from the owner's public Sanitization release) and `docs/ci/ci.yml` (every `build/app.json` check whose `when` is absent, `always` or `ci`), synced to `.github/workflows` by `Sync-Projects.ps1`; actions pinned by SHA. New check scope `--since COMMIT` (`CheckScope.Since`).

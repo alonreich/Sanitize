@@ -2,7 +2,7 @@
 
 ## This project
 
-- **Read first:** `project_structure.txt`; search it for what you touch.
+- **Read first:** `docs/index.md`, then only the docs it names for your task.
 - **Changelog:** `docs/CHANGELOG.md`, `## Unreleased`: users under `### What's new for you`, developers under `### Technical`.
 - **Test:** `.\developer_tools\Run_Tests.cmd`, then `.\dev_build.cmd` (it refreshes the shared tools in `Compiled`: `ai-sanitize.exe`, `remove-comments.exe`, `test-gate.exe`).
 - **Private data:** `..\Projects_Sensitive_Data\Sanitization\`
