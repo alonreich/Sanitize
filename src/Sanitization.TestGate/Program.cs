@@ -37,11 +37,11 @@ try
         case "wait":
             return new Follower(Root(1), Console.Out, limit, true).Wait();
         case "status":
-            Follower.Status(Console.Out);
+            Follower.Status(Root(1), Console.Out);
             return 0;
         case "allow":
-            Gate.Allow();
-            Console.WriteLine("ALLOWED  tests may run again (Stop and Pause are cleared)");
+            Gate.Allow(Root(1));
+            Console.WriteLine("ALLOWED  this project's tests may run again (its Stop and Pause are cleared)");
             return 0;
         default:
             Console.WriteLine("""

@@ -61,7 +61,7 @@ public sealed class Overlay : Window
     private readonly Button _pause = Action("⏸  Pause");
     private readonly Button _stop = Action("⏹  Stop");
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
-    private readonly OverlaySettings _settings = OverlaySettings.Load();
+    private readonly OverlaySettings _settings;
     private readonly Button _mute = new() { FontSize = 18, Padding = new Thickness(8, 4), Background = Brush.Parse("#273548"), Foreground = Brush.Parse("#e2e8f0"), Focusable = false, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Slider _volume = new() { Minimum = 0, Maximum = 100, Orientation = Orientation.Vertical, VerticalAlignment = VerticalAlignment.Stretch, HorizontalAlignment = HorizontalAlignment.Center, MinHeight = 90, Focusable = false };
     private readonly TextBlock _volumeText = Label(11);
@@ -73,6 +73,7 @@ public sealed class Overlay : Window
     public Overlay(Host host)
     {
         _host = host;
+        _settings = OverlaySettings.Load(host.State.Root);
         Title = "Tests - " + host.State.Project;
         Width = _settings.Width;
         MinWidth = OverlaySettings.MinWidth;
@@ -89,8 +90,8 @@ public sealed class Overlay : Window
         _failures.MaxLines = 4;
         _current.Foreground = Muted;
         _check.Foreground = Text;
-        _pause.Click += (_, _) => Gate.SetPaused(!Gate.Paused);
-        _stop.Click += (_, _) => { Gate.SetStopped(host.State.Project); host.RequestStop(); };
+        _pause.Click += (_, _) => Gate.SetPaused(host.State.Root, !Gate.IsPaused(host.State.Root));
+        _stop.Click += (_, _) => { Gate.SetStopped(host.State.Root); host.RequestStop(); };
         _title.Text = "Tests  ·  " + host.State.Project;
         var buttons = new Grid { ColumnDefinitions = new ColumnDefinitions("*,10,*"), Margin = new Thickness(0, 12, 0, 0) };
         buttons.Children.Add(_pause);
@@ -134,7 +135,7 @@ public sealed class Overlay : Window
             Children =
             {
                 header, _bar, _counts, _check, _current, _failures, buttons,
-                new TextBlock { Text = "Pause freezes the tests at once. Stop ends them; the AI agent then works without tests and reminds you at the end.", FontSize = 11, Foreground = Muted, TextWrapping = TextWrapping.Wrap },
+                new TextBlock { Text = "Pause freezes this project's tests at once. Stop ends them; the AI agent then works without tests and reminds you at the end. Other projects are not affected.", FontSize = 11, Foreground = Muted, TextWrapping = TextWrapping.Wrap },
             },
         };
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
@@ -162,14 +163,14 @@ public sealed class Overlay : Window
             if (!_placed || _slot != 0) return;
             _settings.X = e.Point.X;
             _settings.Y = e.Point.Y;
-            _settings.Save();
+            _settings.Save(_host.State.Root);
         };
         Resized += (_, e) =>
         {
             if (!_placed || e.Reason != WindowResizeReason.User) return;
             _settings.Width = e.ClientSize.Width;
             _settings.Height = e.ClientSize.Height;
-            _settings.Save();
+            _settings.Save(_host.State.Root);
         };
         Closed += (_, _) => { _done = true; _audioWake.Set(); };
         new Thread(AudioLoop) { IsBackground = true, Name = "test-audio" }.Start();
@@ -257,7 +258,7 @@ public sealed class Overlay : Window
 
     private void AudioChanged()
     {
-        _settings.Save();
+        _settings.Save(_host.State.Root);
         ShowSound();
         _audioWake.Set();
     }

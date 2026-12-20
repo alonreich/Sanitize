@@ -9,15 +9,15 @@ public sealed class Follower(string root, TextWriter output, TimeSpan limit, boo
 
     public int Run(string mode, bool human)
     {
-        if (human && Gate.Stop() is not null)
+        if (human && Gate.Stop(root) is not null)
         {
-            Gate.Allow();
+            Gate.Allow(root);
             output.WriteLine("ALLOWED  you started the tests yourself, so the earlier Stop is cleared");
         }
-        if (Gate.Stop() is { } stop)
+        if (Gate.Stop(root) is { } stop)
         {
-            Gate.SetStopped(Path.GetFileName(root.TrimEnd('\\', '/')));
-            output.WriteLine(Gate.StopMessage(Gate.Stop() ?? stop));
+            Gate.SetStopped(root);
+            output.WriteLine(Gate.StopMessage(Gate.Stop(root) ?? stop));
             return Exit.Stopped;
         }
         var state = Gate.Read(root);
@@ -25,7 +25,7 @@ public sealed class Follower(string root, TextWriter output, TimeSpan limit, boo
             output.WriteLine($"ATTACH   tests for {state!.Project} are already running (started {state.StartedUtc.ToLocalTime():HH:mm}); following them");
         else
         {
-            if (Gate.Paused && Gate.Running().Count == 0) Gate.SetPaused(false);
+            if (Gate.IsPaused(root)) Gate.SetPaused(root, false);
             var started = (StartHost ?? Launch)(root, mode);
             if (started <= 0) { output.WriteLine("ERROR    the test runner could not be started"); return Exit.Error; }
             var until = DateTime.UtcNow.AddSeconds(30);
@@ -36,7 +36,7 @@ public sealed class Follower(string root, TextWriter output, TimeSpan limit, boo
 
     public int Wait()
     {
-        if (Gate.Stop() is { } stop && !Gate.Alive(Gate.Read(root)))
+        if (Gate.Stop(root) is { } stop && !Gate.Alive(Gate.Read(root)))
         {
             output.WriteLine(Gate.StopMessage(stop));
             return Exit.Stopped;
@@ -60,7 +60,7 @@ public sealed class Follower(string root, TextWriter output, TimeSpan limit, boo
             if (s.Final)
             {
                 Print(offset);
-                if (s.Phase == "stopped") output.WriteLine(Gate.StopMessage(Gate.Stop() ?? new StopNote { AtUtc = DateTime.UtcNow, UntilUtc = DateTime.UtcNow + Gate.StopLasts, Pending = [s.Project] }));
+                if (s.Phase == "stopped") output.WriteLine(Gate.StopMessage(Gate.Stop(root) ?? new StopNote { AtUtc = DateTime.UtcNow, UntilUtc = DateTime.UtcNow + Gate.StopLasts, Pending = [s.Project] }));
                 else if (s.Failures.Count > 0) output.WriteLine("FAILURES " + string.Join(" | ", s.Failures.Take(20)));
                 output.WriteLine($"END      exit={s.ExitCode} ({s.Phase})");
                 return s.ExitCode < 0 ? Exit.Error : s.ExitCode;
@@ -125,11 +125,11 @@ public sealed class Follower(string root, TextWriter output, TimeSpan limit, boo
         return p?.Id ?? -1;
     }
 
-    public static void Status(TextWriter output)
+    public static void Status(string root, TextWriter output)
     {
-        var stop = Gate.Stop();
-        output.WriteLine(stop is null ? "STOP     not active: tests may run" : Gate.StopMessage(stop));
-        output.WriteLine(Gate.Paused ? "PAUSE    active: running tests are frozen until the user presses Play" : "PAUSE    not active");
+        var stop = Gate.Stop(root);
+        output.WriteLine(stop is null ? "STOP     not active for this project: tests may run" : Gate.StopMessage(stop));
+        output.WriteLine(Gate.IsPaused(root) ? "PAUSE    active for this project: its tests are frozen until the user presses Play" : "PAUSE    not active for this project");
         foreach (var s in Gate.Running()) output.WriteLine($"RUNNING  {s.Project} | {s.Phase} | {s.Percent}% | check {s.CheckIndex}/{s.CheckCount} {s.Check}");
     }
 }

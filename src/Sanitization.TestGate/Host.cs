@@ -79,7 +79,7 @@ public sealed class Host
         if (_stopRequested)
         {
             Native.Kill(_job);
-            Gate.SetStopped(State.Project);
+            Gate.SetStopped(State.Root);
             exit = Exit.Stopped;
         }
         State.Phase = exit switch { Exit.Passed => "passed", Exit.Failed => "failed", Exit.Stopped => "stopped", _ => "error" };
@@ -102,9 +102,9 @@ public sealed class Host
     {
         while (!State.Final)
         {
-            if (Gate.Stop() is not null && !_stopRequested) { _stopRequested = true; Log("STOP     the user pressed Stop"); }
+            if (Gate.Stop(State.Root) is not null && !_stopRequested) { _stopRequested = true; Log("STOP     the user pressed Stop"); }
             if (_stopRequested) Native.Kill(_job);
-            var paused = Gate.Paused;
+            var paused = Gate.IsPaused(State.Root);
             if (paused != _frozen)
             {
                 _frozen = paused;

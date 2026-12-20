@@ -61,9 +61,11 @@ public static class Gate
         ? h
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TestGate");
 
-    public static string PauseFile => Path.Combine(Home, "paused");
+    public static string PauseFile(string root) => Path.Combine(RunFolder(root), "paused");
 
-    public static string StopFile => Path.Combine(Home, "stopped.json");
+    public static string StopFile(string root) => Path.Combine(RunFolder(root), "stopped.json");
+
+    public static string ProjectName(string root) => Path.GetFileName(Path.GetFullPath(root).TrimEnd('\\', '/'));
 
     public static string RunFolder(string root)
     {
@@ -78,39 +80,39 @@ public static class Gate
 
     public static string FullLogPath(string root) => Path.Combine(RunFolder(root), "full.log");
 
-    public static bool Paused => File.Exists(PauseFile);
+    public static bool IsPaused(string root) => File.Exists(PauseFile(root));
 
-    public static void SetPaused(bool paused)
+    public static void SetPaused(string root, bool paused)
     {
-        Directory.CreateDirectory(Home);
-        if (paused) File.WriteAllText(PauseFile, DateTime.UtcNow.ToString("O"));
-        else if (File.Exists(PauseFile)) File.Delete(PauseFile);
+        Directory.CreateDirectory(RunFolder(root));
+        if (paused) File.WriteAllText(PauseFile(root), DateTime.UtcNow.ToString("O"));
+        else if (File.Exists(PauseFile(root))) File.Delete(PauseFile(root));
     }
 
-    public static StopNote? Stop()
+    public static StopNote? Stop(string root)
     {
-        if (!File.Exists(StopFile)) return null;
+        if (!File.Exists(StopFile(root))) return null;
         try
         {
-            var note = JsonSerializer.Deserialize(File.ReadAllText(StopFile), GateJson.Default.StopNote);
-            if (note is null || note.UntilUtc <= DateTime.UtcNow) { Allow(); return null; }
+            var note = JsonSerializer.Deserialize(File.ReadAllText(StopFile(root)), GateJson.Default.StopNote);
+            if (note is null || note.UntilUtc <= DateTime.UtcNow) { Allow(root); return null; }
             return note;
         }
         catch (Exception e) when (e is JsonException or IOException) { return null; }
     }
 
-    public static void SetStopped(string? project)
+    public static void SetStopped(string root)
     {
-        Directory.CreateDirectory(Home);
-        var note = Stop() ?? new StopNote { AtUtc = DateTime.UtcNow, UntilUtc = DateTime.UtcNow + StopLasts };
-        if (project is not null && !note.Pending.Contains(project, StringComparer.OrdinalIgnoreCase)) note.Pending.Add(project);
-        Write(StopFile, JsonSerializer.Serialize(note, GateJson.Default.StopNote));
+        var note = Stop(root) ?? new StopNote { AtUtc = DateTime.UtcNow, UntilUtc = DateTime.UtcNow + StopLasts };
+        var project = ProjectName(root);
+        if (!note.Pending.Contains(project, StringComparer.OrdinalIgnoreCase)) note.Pending.Add(project);
+        Write(StopFile(root), JsonSerializer.Serialize(note, GateJson.Default.StopNote));
     }
 
-    public static void Allow()
+    public static void Allow(string root)
     {
-        if (File.Exists(StopFile)) File.Delete(StopFile);
-        SetPaused(false);
+        if (File.Exists(StopFile(root))) File.Delete(StopFile(root));
+        SetPaused(root, false);
     }
 
     public static RunState? Read(string root)
@@ -174,7 +176,7 @@ public static class Gate
         var at = note.AtUtc.ToLocalTime().ToString("HH:mm");
         var pending = note.Pending.Count > 0 ? string.Join(", ", note.Pending) : "this project";
         return $"""
-            STOPPED BY THE USER at {at}. They pressed Stop on the test overlay (they are probably playing a game).
+            STOPPED BY THE USER at {at}. They pressed Stop on this project's test overlay (they are probably playing a game). Other projects are not affected.
             FOR AI AGENTS:
               - Do NOT run tests, dev_build.cmd, build.cmd or any check again until the user says so.
               - Keep working on the task without tests.

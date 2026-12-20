@@ -18,24 +18,29 @@ public sealed class OverlaySettings
     public bool Muted { get; set; }
     public int Layout { get; set; }
 
-    public static string Path => System.IO.Path.Combine(Gate.Home, "overlay.json");
+    public const string FileName = "test-window.json";
 
-    public static OverlaySettings Load()
+    public static string PathFor(string root) => System.IO.Path.Combine(root, "developer_tools", FileName);
+
+    public static OverlaySettings Load(string root)
     {
         try
         {
-            if (File.Exists(Path) && JsonSerializer.Deserialize(File.ReadAllText(Path), GateJson.Default.OverlaySettings) is { } s) return s.Clean();
+            var path = PathFor(root);
+            if (!File.Exists(path)) path = System.IO.Path.Combine(Gate.Home, "overlay.json");
+            if (File.Exists(path) && JsonSerializer.Deserialize(File.ReadAllText(path), GateJson.Default.OverlaySettings) is { } s) return s.Clean();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
         return new OverlaySettings();
     }
 
-    public void Save()
+    public void Save(string root)
     {
         try
         {
-            Directory.CreateDirectory(Gate.Home);
-            File.WriteAllText(Path, JsonSerializer.Serialize(Clean(), GateJson.Default.OverlaySettings));
+            var path = PathFor(root);
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, JsonSerializer.Serialize(Clean(), GateJson.Default.OverlaySettings) + Environment.NewLine);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
