@@ -96,20 +96,18 @@ public sealed class Overlay : Window
         buttons.Children.Add(_pause);
         Grid.SetColumn(_stop, 2);
         buttons.Children.Add(_stop);
-        var grip = new Border
-        {
-            Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeAll), Padding = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Top,
-            Child = new TextBlock { Text = "⠿", FontSize = 22, Foreground = Muted },
-        };
-        ToolTip.SetTip(grip, "Drag to move. Drag an edge or corner to resize. Size and place are remembered.");
-        grip.PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e); };
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
-        header.Children.Add(grip);
-        var titles = new StackPanel { Spacing = 2, Children = { _title, _status } };
-        Grid.SetColumn(titles, 1);
-        header.Children.Add(titles);
-        Grid.SetColumn(_percent, 2);
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        header.Children.Add(new StackPanel { Spacing = 2, Children = { _title, _status } });
+        Grid.SetColumn(_percent, 1);
         header.Children.Add(_percent);
+        var strip = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(-10, -8, -10, 2) };
+        strip.Children.Add(Grip(HorizontalAlignment.Left));
+        var hint = new TextBlock { Text = "drag ⣿ to move  ·  drag any edge or corner to resize", FontSize = 10, Foreground = Muted, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.75 };
+        Grid.SetColumn(hint, 1);
+        strip.Children.Add(hint);
+        var rightGrip = Grip(HorizontalAlignment.Right);
+        Grid.SetColumn(rightGrip, 2);
+        strip.Children.Add(rightGrip);
         _volume.Value = _settings.Volume;
         ToolTip.SetTip(_volume, "Volume of the sound the tests make (only theirs, not the rest of the PC).");
         ToolTip.SetTip(_mute, "Mute or unmute the sound the tests make.");
@@ -121,14 +119,15 @@ public sealed class Overlay : Window
             AudioChanged();
         };
         _mute.Click += (_, _) => { _settings.Muted = !_settings.Muted; AudioChanged(); };
-        var sound = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Margin = new Thickness(14, 0, 0, 0) };
-        sound.Children.Add(_mute);
-        Grid.SetRow(_volume, 1);
+        var sound = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto"), Margin = new Thickness(16, 0, 12, 0) };
         sound.Children.Add(_volume);
         _volumeText.Foreground = Muted;
         _volumeText.HorizontalAlignment = HorizontalAlignment.Center;
-        Grid.SetRow(_volumeText, 2);
+        _volumeText.Margin = new Thickness(0, 4, 0, 4);
+        Grid.SetRow(_volumeText, 1);
         sound.Children.Add(_volumeText);
+        Grid.SetRow(_mute, 2);
+        sound.Children.Add(_mute);
         var main = new StackPanel
         {
             Spacing = 6,
@@ -142,7 +141,19 @@ public sealed class Overlay : Window
         body.Children.Add(new ScrollViewer { Content = main, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
         Grid.SetColumn(sound, 1);
         body.Children.Add(sound);
-        Content = new Border { BorderBrush = Accent, BorderThickness = new Thickness(0, 4, 0, 0), Padding = new Thickness(14, 12, 14, 14), Child = body };
+        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
+        layout.Children.Add(strip);
+        Grid.SetRow(body, 1);
+        layout.Children.Add(body);
+        var frame = new Border
+        {
+            BorderBrush = Brush.Parse("#475569"), BorderThickness = new Thickness(1), Margin = new Thickness(3),
+            Child = new Border { BorderBrush = Brush.Parse("#334155"), BorderThickness = new Thickness(1), Margin = new Thickness(2), Padding = new Thickness(14, 8, 14, 14), Child = layout },
+        };
+        var root = new Grid();
+        root.Children.Add(new Border { BorderBrush = Accent, BorderThickness = new Thickness(0, 4, 0, 0), Child = frame });
+        foreach (var handle in ResizeHandles()) root.Children.Add(handle);
+        Content = root;
         ShowSound();
         Place();
         Opened += (_, _) => { Native.NoActivate(TryGetPlatformHandle()?.Handle ?? 0); _placed = true; };
@@ -167,6 +178,47 @@ public sealed class Overlay : Window
         Refresh();
     }
 
+    private Border Grip(HorizontalAlignment side)
+    {
+        var grip = new Border
+        {
+            Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeAll), Padding = new Thickness(4, 0, 4, 2),
+            HorizontalAlignment = side, VerticalAlignment = VerticalAlignment.Top, CornerRadius = new CornerRadius(4),
+            Child = new TextBlock { Text = "⣿", FontSize = 20, Foreground = Muted },
+        };
+        ToolTip.SetTip(grip, "Drag to move. Drag any edge or corner to resize. Place, size and screen are remembered.");
+        grip.PointerEntered += (_, _) => grip.Background = Panel;
+        grip.PointerExited += (_, _) => grip.Background = Brushes.Transparent;
+        grip.PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e); };
+        return grip;
+    }
+
+    private IEnumerable<Control> ResizeHandles()
+    {
+        const double edge = 7, corner = 18;
+        var idle = Brush.Parse("#00000000");
+        var hover = Brush.Parse("#5560a5fa");
+        Control Handle(WindowEdge to, StandardCursorType cursor, HorizontalAlignment h, VerticalAlignment v, double width, double height, string? glyph = null)
+        {
+            var b = new Border { Background = idle, Cursor = new Cursor(cursor), HorizontalAlignment = h, VerticalAlignment = v, ZIndex = 10 };
+            if (!double.IsNaN(width)) b.Width = width;
+            if (!double.IsNaN(height)) b.Height = height;
+            if (glyph is not null) b.Child = new TextBlock { Text = glyph, FontSize = 13, Foreground = Muted, HorizontalAlignment = h, VerticalAlignment = v, Margin = new Thickness(1, 0, 1, -2) };
+            b.PointerEntered += (_, _) => b.Background = hover;
+            b.PointerExited += (_, _) => b.Background = idle;
+            b.PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginResizeDrag(to, e); };
+            return b;
+        }
+        yield return Handle(WindowEdge.West, StandardCursorType.LeftSide, HorizontalAlignment.Left, VerticalAlignment.Stretch, edge, double.NaN);
+        yield return Handle(WindowEdge.East, StandardCursorType.RightSide, HorizontalAlignment.Right, VerticalAlignment.Stretch, edge, double.NaN);
+        yield return Handle(WindowEdge.North, StandardCursorType.TopSide, HorizontalAlignment.Stretch, VerticalAlignment.Top, double.NaN, edge);
+        yield return Handle(WindowEdge.South, StandardCursorType.BottomSide, HorizontalAlignment.Stretch, VerticalAlignment.Bottom, double.NaN, edge);
+        yield return Handle(WindowEdge.NorthWest, StandardCursorType.TopLeftCorner, HorizontalAlignment.Left, VerticalAlignment.Top, edge, edge);
+        yield return Handle(WindowEdge.NorthEast, StandardCursorType.TopRightCorner, HorizontalAlignment.Right, VerticalAlignment.Top, edge, edge);
+        yield return Handle(WindowEdge.SouthWest, StandardCursorType.BottomLeftCorner, HorizontalAlignment.Left, VerticalAlignment.Bottom, corner, corner, "◣");
+        yield return Handle(WindowEdge.SouthEast, StandardCursorType.BottomRightCorner, HorizontalAlignment.Right, VerticalAlignment.Bottom, corner, corner, "◢");
+    }
+
     private static TextBlock Label(double size, FontWeight weight = FontWeight.Normal) =>
         new() { FontSize = size, FontWeight = weight, Foreground = Text, TextWrapping = TextWrapping.Wrap };
 
@@ -189,12 +241,14 @@ public sealed class Overlay : Window
         {
             var here = all.First(sc => sc.WorkingArea.Contains(new PixelPoint(x + 40, y + 20)));
             Topmost = !here.IsPrimary;
+            Width = Math.Min(Width, Math.Max(OverlaySettings.MinWidth, (here.WorkingArea.Right - x) / here.Scaling));
             var step = (int)(((_settings.Height ?? 330) + 16) * here.Scaling);
             Position = new PixelPoint(x, Math.Max(here.WorkingArea.Y, y - slot * step));
             return;
         }
         var scale = target.Scaling;
         var area = target.WorkingArea;
+        Width = Math.Min(Width, Math.Max(OverlaySettings.MinWidth, area.Width / scale - 32));
         var width = (int)(Width * scale);
         var height = (int)(330 * scale);
         var margin = (int)(16 * scale);

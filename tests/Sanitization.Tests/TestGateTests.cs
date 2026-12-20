@@ -146,10 +146,10 @@ public sealed class TestGateTests : IDisposable
     }
 
     [Fact]
-    public void Overlay_starts_one_and_a_half_times_wider_with_sound_at_half()
+    public void Overlay_starts_wide_with_sound_at_half()
     {
         var s = OverlaySettings.Load();
-        Assert.Equal(690, s.Width);
+        Assert.Equal(1035, s.Width);
         Assert.Null(s.Height);
         Assert.Equal(50, s.Volume);
         Assert.False(s.Muted);
@@ -159,7 +159,7 @@ public sealed class TestGateTests : IDisposable
     [Fact]
     public void Overlay_remembers_place_size_volume_and_mute()
     {
-        new OverlaySettings { X = -1500, Y = 300, Width = 820, Height = 410, Volume = 35, Muted = true }.Save();
+        new OverlaySettings { X = -1500, Y = 300, Width = 820, Height = 410, Volume = 35, Muted = true, Layout = OverlaySettings.CurrentLayout }.Save();
         var s = OverlaySettings.Load();
         Assert.Equal((-1500, 300, 820.0, 410.0, 35, true), (s.X!.Value, s.Y!.Value, s.Width, s.Height!.Value, s.Volume, s.Muted));
     }
@@ -168,10 +168,22 @@ public sealed class TestGateTests : IDisposable
     public void Broken_or_extreme_overlay_settings_fall_back_to_safe_values()
     {
         File.WriteAllText(OverlaySettings.Path, "{ not json");
-        Assert.Equal(690, OverlaySettings.Load().Width);
-        new OverlaySettings { Width = 10, Height = 5, Volume = 400 }.Save();
+        Assert.Equal(1035, OverlaySettings.Load().Width);
+        new OverlaySettings { Width = 10, Height = 5, Volume = 400, Layout = OverlaySettings.CurrentLayout }.Save();
         var s = OverlaySettings.Load();
         Assert.Equal((OverlaySettings.MinWidth, OverlaySettings.MinHeight, 100), (s.Width, s.Height!.Value, s.Volume));
+    }
+
+    [Fact]
+    public void Size_saved_by_the_older_narrower_window_gives_way_to_the_new_default_once_but_place_and_sound_stay()
+    {
+        File.WriteAllText(OverlaySettings.Path, "{\"x\":-1500,\"y\":300,\"width\":690,\"height\":400,\"volume\":20,\"muted\":true}");
+        var s = OverlaySettings.Load();
+        Assert.Equal((-1500, 300, 1035.0, 20, true), (s.X!.Value, s.Y!.Value, s.Width, s.Volume, s.Muted));
+        Assert.Null(s.Height);
+        s.Width = 900;
+        s.Save();
+        Assert.Equal(900, OverlaySettings.Load().Width);
     }
 
     [Fact]

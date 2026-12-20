@@ -4,7 +4,8 @@ namespace Sanitization.TestGate;
 
 public sealed class OverlaySettings
 {
-    public const double DefaultWidth = 690;
+    public const double DefaultWidth = 1035;
+    public const int CurrentLayout = 2;
     public const double MinWidth = 360;
     public const double MinHeight = 220;
     public const int DefaultVolume = 50;
@@ -15,6 +16,7 @@ public sealed class OverlaySettings
     public double? Height { get; set; }
     public int Volume { get; set; } = DefaultVolume;
     public bool Muted { get; set; }
+    public int Layout { get; set; }
 
     public static string Path => System.IO.Path.Combine(Gate.Home, "overlay.json");
 
@@ -40,6 +42,12 @@ public sealed class OverlaySettings
 
     public OverlaySettings Clean()
     {
+        if (Layout < CurrentLayout)
+        {
+            Width = DefaultWidth;
+            Height = null;
+            Layout = CurrentLayout;
+        }
         Width = double.IsFinite(Width) ? Math.Clamp(Width, MinWidth, 4000) : DefaultWidth;
         Height = Height is { } h && double.IsFinite(h) ? Math.Clamp(h, MinHeight, 3000) : null;
         Volume = Math.Clamp(Volume, 0, 100);
